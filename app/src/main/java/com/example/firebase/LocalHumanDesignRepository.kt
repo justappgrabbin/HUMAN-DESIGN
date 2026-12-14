@@ -43,6 +43,8 @@ class LocalHumanDesignRepository(
         nodeMode: NodeCalculationMode,
         placeLabel: String?,
         primaryChart: Boolean,
+        latitudeDeg: Double?,
+        longitudeDeg: Double?,
     ): Result<String> = runCatching {
         val id = UUID.randomUUID().toString().replace("-", "").take(20)
         val now = RecordTimestamp.now()
@@ -57,6 +59,8 @@ class LocalHumanDesignRepository(
             uncertaintyMinutes = uncertaintyMinutes.toLong(),
             nodeMode = nodeMode.wireValue,
             placeLabel = placeLabel?.trim()?.take(120)?.takeIf { it.isNotEmpty() },
+            latitudeDeg = latitudeDeg,
+            longitudeDeg = longitudeDeg,
             primaryChart = primaryChart,
             createdAt = now,
             updatedAt = now,
@@ -79,6 +83,8 @@ class LocalHumanDesignRepository(
         nodeMode: NodeCalculationMode,
         placeLabel: String?,
         primaryChart: Boolean,
+        latitudeDeg: Double?,
+        longitudeDeg: Double?,
     ): Result<Unit> = runCatching {
         val now = RecordTimestamp.now()
         mutate { snap ->
@@ -94,6 +100,8 @@ class LocalHumanDesignRepository(
                         uncertaintyMinutes = uncertaintyMinutes.toLong(),
                         nodeMode = nodeMode.wireValue,
                         placeLabel = placeLabel?.trim()?.take(120)?.takeIf { it.isNotEmpty() },
+                        latitudeDeg = latitudeDeg,
+                        longitudeDeg = longitudeDeg,
                         primaryChart = primaryChart,
                         updatedAt = now,
                     )
@@ -278,6 +286,8 @@ class LocalHumanDesignRepository(
                 uncertaintyMinutes = o.getLong("uncertaintyMinutes"),
                 nodeMode = o.optString("nodeMode", "true"),
                 placeLabel = o.optString("placeLabel").takeIf { it.isNotBlank() },
+                latitudeDeg = if (o.has("latitudeDeg") && !o.isNull("latitudeDeg")) o.getDouble("latitudeDeg") else null,
+                longitudeDeg = if (o.has("longitudeDeg") && !o.isNull("longitudeDeg")) o.getDouble("longitudeDeg") else null,
                 primaryChart = o.optBoolean("primaryChart", false),
                 createdAt = RecordTimestamp(o.optLong("createdSec", 0L), 0),
                 updatedAt = RecordTimestamp(o.optLong("updatedSec", 0L), 0),
@@ -351,6 +361,8 @@ class LocalHumanDesignRepository(
                     put("uncertaintyMinutes", c.uncertaintyMinutes)
                     put("nodeMode", c.nodeMode)
                     put("placeLabel", c.placeLabel ?: "")
+                    if (c.latitudeDeg != null) put("latitudeDeg", c.latitudeDeg)
+                    if (c.longitudeDeg != null) put("longitudeDeg", c.longitudeDeg)
                     put("primaryChart", c.primaryChart)
                     put("createdSec", c.createdAt?.seconds ?: 0L)
                     put("updatedSec", c.updatedAt?.seconds ?: 0L)

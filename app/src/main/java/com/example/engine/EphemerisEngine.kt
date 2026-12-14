@@ -24,7 +24,7 @@ object EphemerisEngine {
     private const val ASEC2RAD = PI / (180.0 * 3600.0)
     private const val PI2 = 2.0 * PI
     private const val C_AUDAY = 173.1446326846693
-    private const val J2000_JD = 2451545.0
+    const val J2000_JD = 2451545.0
     private const val MS_PER_DAY = 86_400_000.0
     private const val TROPICAL_YEAR_DAYS = 365.24217
     private const val DESIGN_SOLAR_STEP = 0.98564736
@@ -503,5 +503,151 @@ object EphemerisEngine {
             jd = if (candidate > lo && candidate < hi) candidate else 0.5 * (lo + hi)
         }
         return DesignSolarSolveResult(jd, target, actual, err)
+    }
+
+    // -------------------------------------------------------------------------
+    // Topocentric / Astrological Coordinate & Lunar Extension (Meeus Algorithms)
+    // -------------------------------------------------------------------------
+
+    fun meanObliquityDeg(ttDays: Double): Double {
+        val u = ttDays / 3652500.0
+        val arcsec = 84381.448 - 4680.93 * u - 1.55 * u * u + 1999.25 * u * u * u -
+            51.38 * u * u * u * u - 249.67 * u * u * u * u * u
+        return arcsec / 3600.0
+    }
+
+    fun trueObliquityDeg(jdUt: Double): Double {
+        val ttDays = jdUt - J2000_JD + deltaTDays(jdUt)
+        val (_, de) = nutationArcsec(ttDays)
+        return meanObliquityDeg(ttDays) + de / 3600.0
+    }
+
+    fun greenwichMeanSiderealTimeDeg(jdUt: Double): Double {
+        val t = (jdUt - J2000_JD) / 36525.0
+        val gmst = 280.46061837 +
+            360.98564736629 * (jdUt - J2000_JD) +
+            0.000387933 * t * t -
+            (t * t * t) / 38710000.0
+        return mod360(gmst)
+    }
+
+    fun greenwichApparentSiderealTimeDeg(jdUt: Double): Double {
+        val ttDays = jdUt - J2000_JD + deltaTDays(jdUt)
+        val (dp, _) = nutationArcsec(ttDays)
+        val epsRad = trueObliquityDeg(jdUt) * DEG
+        val eqEquinoxesDeg = (dp / 3600.0) * kotlin.math.cos(epsRad)
+        return mod360(greenwichMeanSiderealTimeDeg(jdUt) + eqEquinoxesDeg)
+    }
+
+    fun localSiderealTimeDeg(jdUt: Double, geoLonDeg: Double): Double =
+        mod360(greenwichApparentSiderealTimeDeg(jdUt) + geoLonDeg)
+
+    fun midheavenDeg(ramcDeg: Double, epsDeg: Double): Double {
+        val ramcRad = ramcDeg * DEG
+        val epsRad = epsDeg * DEG
+        val y = sin(ramcRad)
+        val x = kotlin.math.cos(ramcRad) * kotlin.math.cos(epsRad)
+        return mod360(kotlin.math.atan2(y, x) / DEG)
+    }
+
+    fun ascendantDeg(ramcDeg: Double, geoLatDeg: Double, epsDeg: Double): Double {
+        val ramcRad = ramcDeg * DEG
+        val latRad = geoLatDeg.coerceIn(-89.5, 89.5) * DEG
+        val epsRad = epsDeg * DEG
+        val y = -kotlin.math.cos(ramcRad)
+        val x = sin(ramcRad) * kotlin.math.cos(epsRad) + kotlin.math.tan(latRad) * sin(epsRad)
+        return mod360(kotlin.math.atan2(y, x) / DEG)
+    }
+
+    /** Ecliptic (lon, lat) -> Equatorial (raDeg, decDeg) using true obliquity epsDeg. */
+    fun eclipticToEquatorialDeg(lonDeg: Double, latDeg: Double, epsDeg: Double): Pair<Double, Double> {
+        val l = lonDeg * DEG
+        val b = latDeg * DEG
+        val e = epsDeg * DEG
+        val sinDec = sin(b) * kotlin.math.cos(e) + kotlin.math.cos(b) * sin(e) * sin(l)
+        val dec = kotlin.math.asin(sinDec.coerceIn(-1.0, 1.0)) / DEG
+        val y = sin(l) * kotlin.math.cos(e) - kotlin.math.tan(b) * sin(e)
+        val x = kotlin.math.cos(l)
+        val ra = mod360(kotlin.math.atan2(y, x) / DEG)
+        return ra to dec
+    }
+
+    /** Mean Black Moon Lilith (Lunar Mean Apogee = Mean Perigee + 180°, Meeus Ch. 47). */
+    fun lilithMeanLongitudeDeg(jdUt: Double): Double {
+        val ttDays = jdUt - J2000_JD + deltaTDays(jdUt)
+        val t = ttDays / 36525.0
+        val meanPerigee = 83.3532465 + 4069.0137287 * t - 0.0103200 * t * t -
+            t * t * t / 80053.0 + t * t * t * t / 18999000.0
+        return mod360(meanPerigee + 180.0)
+    }
+
+    /** Osculating ("True") Black Moon Lilith via periodic lunar perigee perturbations (Meeus Ch. 48/50 approximation). */
+    fun lilithTrueLongitudeDeg(jdUt: Double): Double {
+        val ttDays = jdUt - J2000_JD + deltaTDays(jdUt)
+        val t = ttDays / 36525.0
+        val meanApo = lilithMeanLongitudeDeg(jdUt)
+        val d = mod360(297.8501921 + 445267.1114034 * t) * DEG
+        val m = mod360(357.5291092 + 35999.0502909 * t) * DEG
+        val mp = mod360(134.9633964 + 477198.8675055 * t) * DEG
+        val f = mod360(93.2720950 + 483202.0175233 * t) * DEG
+        // Dominant osculating apogee perturbations (degrees)
+        val corr = -12.790 * sin(2 * (d - mp) + mp) +
+            1.780 * sin(4 * (d - mp) + mp) -
+            0.350 * sin(2 * f) +
+            0.290 * sin(m) -
+            0.210 * sin(2 * d)
+        return mod360(meanApo + corr)
+    }
+
+    fun lunarEclipticLatitudeDeg(jdUt: Double): Double {
+        val ttDays = jdUt - J2000_JD + deltaTDays(jdUt)
+        val t = ttDays / 36525.0
+        val d = mod360(297.8501921 + 445267.1114034 * t - 0.0018819 * t * t) * DEG
+        val mp = mod360(134.9633964 + 477198.8675055 * t + 0.0087414 * t * t) * DEG
+        val f = mod360(93.2720950 + 483202.0175233 * t - 0.0036539 * t * t) * DEG
+        val w1 = mod360(119.75 + 131.849 * t) * DEG
+        val w2 = mod360(53.09 + 479264.290 * t) * DEG
+        val bDeg = 5.128122 * sin(f) +
+            0.280602 * sin(mp + f) +
+            0.277693 * sin(mp - f) +
+            0.173237 * sin(2 * d - f) +
+            0.055413 * sin(2 * d - mp + f) +
+            0.046271 * sin(2 * d - mp - f) +
+            0.032573 * sin(2 * d + f) +
+            0.017198 * sin(2 * mp + f) +
+            0.009266 * sin(2 * d + mp - f) +
+            0.008822 * sin(2 * mp - f) +
+            0.008216 * sin(2 * d - (mod360(357.5291092 + 35999.0502909 * t) * DEG) - f) +
+            0.004324 * sin(2 * d - 2 * mp - f) +
+            0.004200 * sin(2 * d + mp + f) -
+            0.002235 * sin(w1) +
+            0.002152 * sin(w2)
+        return bDeg
+    }
+
+    data class LunarPhaseSnapshot(
+        val elongationDeg: Double,
+        val illuminatedFraction: Double,
+        val phaseName: String,
+        val lunarAgeDays: Double,
+    )
+
+    fun lunarPhaseSnapshot(jdUt: Double, context: Context? = null): LunarPhaseSnapshot {
+        val sun = bodyLongitudeDeg(PlanetBody.SUN, jdUt, NodeCalculationMode.TRUE, context)
+        val moon = bodyLongitudeDeg(PlanetBody.MOON, jdUt, NodeCalculationMode.TRUE, context)
+        val elong = mod360(moon - sun)
+        val illum = (1.0 - kotlin.math.cos(elong * DEG)) * 0.5
+        val age = (elong / 360.0) * 29.530588861
+        val name = when {
+            elong < 22.5 || elong >= 337.5 -> "New Moon"
+            elong < 67.5 -> "Waxing Crescent"
+            elong < 112.5 -> "First Quarter"
+            elong < 157.5 -> "Waxing Gibbous"
+            elong < 202.5 -> "Full Moon"
+            elong < 247.5 -> "Waning Gibbous"
+            elong < 292.5 -> "Last Quarter"
+            else -> "Waning Crescent"
+        }
+        return LunarPhaseSnapshot(elong, illum, name, age)
     }
 }

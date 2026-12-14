@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.content.Intent
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -45,18 +46,22 @@ import androidx.compose.ui.unit.dp
 import com.example.engine.AstrologyTranslationEngine
 import com.example.engine.BirthInput
 import com.example.engine.CompositeChannelKind
+import com.example.engine.HdAssetLoader
 import com.example.engine.PlanetaryReturnResult
 import com.example.engine.ReadingContentEngine
 import com.example.engine.TransitChannelKind
 import com.example.engine.ZodiacFrame
 import com.example.firebase.SavedChart
 import com.example.firebase.UiState
+import com.example.ui.components.MechanicInspectorSheet
 import com.example.ui.viewmodel.AtlasUiState
+import com.example.ui.viewmodel.InspectorTarget
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 
 private enum class CyclesSubTab(val label: String) {
     TRANSITS("Transits"),
+    MANDALA_ASTRO("Mandala & Astro"),
     PROGRESSIONS("Progressions"),
     ASTRO_BOOLEAN("Astro-HD & Boolean"),
     RETURNS("Life Returns"),
@@ -74,12 +79,20 @@ fun CyclesAndSynastryScreen(
     onUpdateReturnsYear: (Int) -> Unit,
     onSelectPartnerSavedChart: (String) -> Unit,
     onApplyCustomPartner: (BirthInput) -> Unit,
+    onInspectGate: (Int) -> Unit = {},
+    onDismissInspector: () -> Unit = {},
+    onSaveMechanicNote: (String, String) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val constants = remember(context) { HdAssetLoader.constants(context) }
     var subTab by remember { mutableStateOf(CyclesSubTab.TRANSITS) }
     var booleanTargetFrame by remember { mutableStateOf(ZodiacFrame.DRACONIC_MEAN) }
     var showProgDesign by remember { mutableStateOf(false) }
+
+    BackHandler(enabled = subTab != CyclesSubTab.TRANSITS) {
+        subTab = CyclesSubTab.TRANSITS
+    }
 
     val chart = state.calculatedChart
     val savedCharts = (state.chartsState as? UiState.Success)?.data.orEmpty()
@@ -130,6 +143,17 @@ fun CyclesAndSynastryScreen(
             }
 
             when (subTab) {
+                CyclesSubTab.MANDALA_ASTRO -> {
+                    item {
+                        MandalaAstrologySection(
+                            chart = state.activeFrameChart ?: chart,
+                            transitOverlay = state.transitOverlay,
+                            transitInstant = state.transitInstant,
+                            returnsReferenceYear = state.returnsReferenceYear,
+                            onInspectGate = onInspectGate,
+                        )
+                    }
+                }
                 CyclesSubTab.TRANSITS -> {
                     item {
                         Card(
@@ -625,6 +649,20 @@ fun CyclesAndSynastryScreen(
             }
 
             item { Spacer(modifier = Modifier.height(24.dp)) }
+        }
+    }
+
+    val activeChart = state.activeFrameChart ?: chart
+    if (activeChart != null) {
+        state.inspectorTarget?.let { target ->
+            MechanicInspectorSheet(
+                target = target,
+                chart = activeChart,
+                constants = constants,
+                r16State = state.r16State,
+                onSaveNote = onSaveMechanicNote,
+                onDismiss = onDismissInspector,
+            )
         }
     }
 }

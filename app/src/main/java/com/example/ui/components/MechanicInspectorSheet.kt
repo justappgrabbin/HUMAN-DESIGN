@@ -14,26 +14,38 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.engine.AstrologyTranslationEngine
 import com.example.engine.CalculatedChart
 import com.example.engine.EphemerisEngine
+import com.example.engine.GeneticCodonCatalog
 import com.example.engine.HdConstantsBundle
+import com.example.engine.LineMechanicsEngine
 import com.example.engine.PlanetBody
 import com.example.engine.ReadingContentEngine
 import com.example.engine.ResonanceEngine
+import com.example.engine.VariablesEngine
+import com.example.firebase.Resonance16Snapshot
 import com.example.ui.theme.TerracottaDesign
 import com.example.ui.viewmodel.InspectorTarget
 
@@ -43,8 +55,11 @@ fun MechanicInspectorSheet(
     target: InspectorTarget,
     chart: CalculatedChart,
     constants: HdConstantsBundle,
+    r16State: Resonance16Snapshot? = null,
+    onSaveNote: ((String, String) -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
+    val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -102,14 +117,18 @@ fun MechanicInspectorSheet(
                             }
                         },
                     )
+
+                    if (onSaveNote != null) {
+                        val key = "center:${target.centerId.wireId}"
+                        PersonalNoteCard(key, r16State?.mechanicNotes?.get(key).orEmpty(), onSaveNote)
+                    }
                 }
 
                 is InspectorTarget.Gate -> {
                     val gate = target.gate
-                    val meta = constants.gatesMeta[gate.gate]
+                    val fullGate = remember(gate.gate, chart) { LineMechanicsEngine.inspectGate(gate.gate, chart, context) }
                     val highlight = ReadingContentEngine.GATE_TALENT_HIGHLIGHTS[gate.gate]
                     val connectedChannels = constants.channels.filter { it.gateA == gate.gate || it.gateB == gate.gate }
-                    val boolInfo = AstrologyTranslationEngine.booleanInfoForGate(gate.gate)
 
                     Text(
                         text = "Gate ${gate.gate} — ${gate.name}",
@@ -136,24 +155,33 @@ fun MechanicInspectorSheet(
                     )
 
                     InspectorCard(
-                        label = "Boolean 6-Bit & Lo Shu Magic Square Coordinates",
-                        body = "Binary (L1..L6): ${boolInfo.binaryBottomToTop} (${boolInfo.yangCount} Yang / ${boolInfo.yinCount} Yin)\n" +
-                            "Lower Trigram: ${boolInfo.lowerTrigram.name} [${boolInfo.lowerTrigram.bits}] · Lo Shu ${boolInfo.lowerTrigram.loShuPosition}\n" +
-                            "Upper Trigram: ${boolInfo.upperTrigram.name} [${boolInfo.upperTrigram.bits}] · Lo Shu ${boolInfo.upperTrigram.loShuPosition}\n" +
-                            "8×8 Matrix: (${boolInfo.lowerTrigram.matrixIndex}, ${boolInfo.upperTrigram.matrixIndex}) · Complement Polarity: Gate ${boolInfo.complementGate}",
+                        label = "Genetics, Godhead & Boolean Coordinates",
+                        body = "Codon: ${fullGate.codonInfo.codon} (${fullGate.codonInfo.aminoAcid}) · ${fullGate.codonInfo.codonRingName}\n" +
+                            "Godhead: ${fullGate.codonInfo.godheadName} (Quarter of ${fullGate.codonInfo.godheadQuarter})\n" +
+                            "Binary (L1..L6): ${fullGate.booleanInfo.binaryBottomToTop} · Lo Shu ${fullGate.booleanInfo.lowerTrigram.loShuPosition}/${fullGate.booleanInfo.upperTrigram.loShuPosition} · Complement Gate ${fullGate.booleanInfo.complementGate}",
                     )
 
                     InspectorCard(
-                        label = highlight?.first ?: "Core Keyword: ${meta?.keyword ?: gate.keyword}",
+                        label = highlight?.first ?: "Core Keyword: ${fullGate.keyword}",
                         body = highlight?.second ?: "Carries sustained focus around '${gate.keyword}' anchored through ${gate.center.displayName}.",
                     )
 
                     if (highlight != null) {
-                        InspectorCard(
-                            label = "Conditioning / Shadow Alert",
-                            body = highlight.third,
-                        )
+                        InspectorCard(label = "Conditioning / Shadow Alert", body = highlight.third)
                     }
+
+                    InspectorCard(
+                        label = "All 6 Lines & Planetary Fixing (${fullGate.epistemicRecord.status.badge})",
+                        body = fullGate.lines.joinToString("\n\n") { l ->
+                            val chartMark = fullGate.activeChartLines.filter { it.second.line == l.line }
+                                .joinToString(", ") { "${it.first} ${it.second.body.symbol}" }
+                                .let { if (it.isBlank()) "" else " [YOU: $it]" }
+                            "Line ${l.line}: ${l.title} ${l.fixingState.symbol} (${l.fixingState.label})$chartMark\n" +
+                                "▲ Exalt (${l.exaltedPlanet.displayName}): ${l.exaltedNote}\n" +
+                                "▼ Detriment (${l.detrimentPlanet.displayName}): ${l.detrimentNote}\n" +
+                                "Fixing Basis: ${l.fixingReason}"
+                        },
+                    )
 
                     InspectorCard(
                         label = "Harmonic Channel Partners",
@@ -163,6 +191,55 @@ fun MechanicInspectorSheet(
                             "• ${ch.id} ${ch.name} (${if (hasPartner) "Defined in this layer" else "Seeks Gate $other in others/transits"})"
                         },
                     )
+
+                    if (onSaveNote != null) {
+                        val key = "gate:${gate.gate}"
+                        PersonalNoteCard(key, r16State?.mechanicNotes?.get(key).orEmpty(), onSaveNote)
+                    }
+                }
+
+                is InspectorTarget.RawGate -> {
+                    val fullGate = remember(target.gateNumber, chart) { LineMechanicsEngine.inspectGate(target.gateNumber, chart, context) }
+                    val highlight = ReadingContentEngine.GATE_TALENT_HIGHLIGHTS[target.gateNumber]
+                    val connectedChannels = constants.channels.filter { it.gateA == target.gateNumber || it.gateB == target.gateNumber }
+
+                    Text(
+                        text = "Gate ${fullGate.gate} — ${fullGate.name}",
+                        style = MaterialTheme.typography.headlineSmall,
+                    )
+                    Text(
+                        text = "${fullGate.center.displayName} • ${fullGate.hexagram} • ${if (fullGate.isActivatedInChart) "Active in Chart" else "Dormant in Chart"} • ${fullGate.quarter}",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    InspectorCard(
+                        label = "Codon, Godhead & 6-Bit Polarity",
+                        body = "Codon: ${fullGate.codonInfo.codon} (${fullGate.codonInfo.aminoAcid}) · ${fullGate.codonInfo.codonRingName}\n" +
+                            "Godhead: ${fullGate.codonInfo.godheadName} (${fullGate.codonInfo.godheadQuarter})\n" +
+                            "Binary: ${fullGate.booleanInfo.binaryBottomToTop} · Complement Gate ${fullGate.booleanInfo.complementGate}",
+                    )
+                    if (highlight != null) {
+                        InspectorCard(label = highlight.first, body = highlight.second)
+                    }
+                    InspectorCard(
+                        label = "All 6 Lines & Planetary Fixing (${fullGate.epistemicRecord.status.badge})",
+                        body = fullGate.lines.joinToString("\n\n") { l ->
+                            "Line ${l.line}: ${l.title} ${l.fixingState.symbol} (${l.fixingState.label})\n" +
+                                "▲ Exalt (${l.exaltedPlanet.displayName}): ${l.exaltedNote}\n" +
+                                "▼ Detriment (${l.detrimentPlanet.displayName}): ${l.detrimentNote}\n" +
+                                "Fixing: ${l.fixingReason}"
+                        },
+                    )
+                    if (connectedChannels.isNotEmpty()) {
+                        InspectorCard(
+                            label = "Channel Bridges",
+                            body = connectedChannels.joinToString("\n") { "• ${it.id} ${it.name} (${it.circuitGroup})" },
+                        )
+                    }
+                    if (onSaveNote != null) {
+                        val key = "gate:${target.gateNumber}"
+                        PersonalNoteCard(key, r16State?.mechanicNotes?.get(key).orEmpty(), onSaveNote)
+                    }
                 }
 
                 is InspectorTarget.Channel -> {
@@ -186,6 +263,10 @@ fun MechanicInspectorSheet(
                     ReadingContentEngine.CHANNEL_PRACTICES[ch.id]?.let { practice ->
                         InspectorCard(label = "Real-World Practice", body = practice)
                     }
+                    if (onSaveNote != null) {
+                        val key = "channel:${ch.id}"
+                        PersonalNoteCard(key, r16State?.mechanicNotes?.get(key).orEmpty(), onSaveNote)
+                    }
                 }
 
                 is InspectorTarget.Activation -> {
@@ -193,6 +274,8 @@ fun MechanicInspectorSheet(
                     val gateMeta = constants.gatesMeta[act.gate]
                     val boolInfo = AstrologyTranslationEngine.booleanInfoForGate(act.gate)
                     val astro = AstrologyTranslationEngine.astrologyPlacementInfo(act.body, act.lonDeg)
+                    val fixing = remember(chart, act) { LineMechanicsEngine.resolveFixing(chart, act.gate, act.line, act.body, context) }
+                    val codon = remember(act.gate) { GeneticCodonCatalog.forGate(act.gate) }
                     val isDesign = target.sideLabel.startsWith("Design")
                     val crossRole = when {
                         act.body == PlanetBody.SUN && !isDesign -> "Personality Sun — Conscious Life Purpose & Incarnation Cross Anchor (${chart.incarnationCross.name})"
@@ -207,15 +290,18 @@ fun MechanicInspectorSheet(
                         color = if (isDesign) TerracottaDesign else MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
-                        text = "${astro.formattedDegree} -> Gate ${act.gate}.${act.line} • C${act.color} T${act.tone} B${act.base}${if (act.retrograde) " • ℞" else ""}",
+                        text = "${astro.formattedDegree} -> Gate ${act.gate}.${act.line} • C${act.color} T${act.tone} B${act.base}${if (act.retrograde) " • ℞" else ""} ${fixing.fixingState.symbol}",
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.primary,
                     )
                     InspectorCard(
-                        label = "Gate ${act.gate}.${act.line} & Line Expression",
+                        label = "Gate ${act.gate}.${act.line} — ${fixing.title} (${fixing.fixingState.label})",
                         body = "Gate ${act.gate}: ${gateMeta?.name.orEmpty()} (${gateMeta?.hexagram.orEmpty()}) • ${gateMeta?.keyword.orEmpty()}\n" +
                             "Line Resonance: ${ResonanceEngine.lineThemeFor(act.line)}\n" +
-                            "Substructure: Color ${act.color} · Tone ${act.tone} · Base ${act.base} • Ecliptic ${"%.4f".format(act.lonDeg)}°" +
+                            "Planetary Fixing: ${fixing.fixingReason}\n" +
+                            "▲ ${fixing.exaltedPlanet.displayName}: ${fixing.exaltedNote}\n" +
+                            "▼ ${fixing.detrimentPlanet.displayName}: ${fixing.detrimentNote}\n" +
+                            "Substructure: Color ${act.color} · Tone ${act.tone} · Base ${act.base} · Codon ${codon.codon} (${codon.aminoAcid}) · Godhead ${codon.godheadName}" +
                             (crossRole?.let { "\nIncarnation Cross Role: $it" } ?: ""),
                     )
                     InspectorCard(
@@ -230,9 +316,99 @@ fun MechanicInspectorSheet(
                             "Lower ${boolInfo.lowerTrigram.name} (Lo Shu ${boolInfo.lowerTrigram.loShuNumber}) · Upper ${boolInfo.upperTrigram.name} (Lo Shu ${boolInfo.upperTrigram.loShuNumber})\n" +
                             "Matrix Cell: (${boolInfo.lowerTrigram.matrixIndex}, ${boolInfo.upperTrigram.matrixIndex}) · Complement: Gate ${boolInfo.complementGate}",
                     )
+                    if (onSaveNote != null) {
+                        val key = "gate:${act.gate}"
+                        PersonalNoteCard(key, r16State?.mechanicNotes?.get(key).orEmpty(), onSaveNote)
+                    }
+                }
+
+                is InspectorTarget.Variable -> {
+                    val report = remember(chart) { VariablesEngine.buildReport(chart) }
+                    val detail = when (target.shortCode.uppercase()) {
+                        "D" -> report.determinationArrow
+                        "E" -> report.environmentArrow
+                        "P" -> report.perspectiveArrow
+                        else -> report.motivationArrow
+                    }
+                    Text(
+                        text = "${detail.label} (${detail.shortCode} ${detail.direction.name})",
+                        style = MaterialTheme.typography.headlineSmall,
+                    )
+                    Text(
+                        text = "${detail.sourcePlanet} • Gate ${detail.activation.gate}.${detail.activation.line} · C${detail.activation.color} T${detail.activation.tone} B${detail.activation.base} · Variable ${report.code}",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    InspectorCard(
+                        label = "Orientation & Color/Tone Mechanics",
+                        body = "${detail.directionMeaning}\nColor: ${detail.colorName}\nTone: ${detail.toneMeaning}\nBase ${detail.baseSpec.base} (${detail.baseSpec.name}): ${detail.baseSpec.establishedTeaching}\nCombined Summary: ${detail.combinedSummary}",
+                    )
+                    when (detail.shortCode.uppercase()) {
+                        "D" -> InspectorCard(
+                            label = "PHS Determination: ${report.determinationSpec.activeCondition}",
+                            body = "Focus: ${report.determinationSpec.biochemicalFocus}\nPractice: ${report.determinationSpec.practicalGuidance}\nCognition (${report.designCognitionSpec.name}): ${report.designCognitionSpec.cognitiveProcess}",
+                        )
+                        "E" -> InspectorCard(
+                            label = "PHS Environment: ${report.environmentSpec.activeOrientation}",
+                            body = "Role: ${report.environmentSpec.energeticRole}\nExample: ${report.environmentSpec.practicalExample}",
+                        )
+                        "P" -> InspectorCard(
+                            label = "Rave Perspective: ${report.perspectiveSpec.activeView} (Distraction: C${report.perspectiveSpec.distractionColor} ${report.perspectiveSpec.distractionName})",
+                            body = "${report.perspectiveSpec.fieldOrientation}\n${report.perspectiveSpec.personalitySensoryNote}\nPractice: ${report.perspectiveSpec.practicalGuidance}",
+                        )
+                        else -> InspectorCard(
+                            label = "Rave Motivation: ${report.motivationSpec.name} (Transference: C${report.motivationSpec.transferenceColor} ${report.motivationSpec.transferenceName})",
+                            body = "Processing: ${report.motivationSpec.processingMode}\nShadow Trap: ${report.motivationSpec.shadowedPattern}\nPractice: ${report.motivationSpec.practicalGuidance}",
+                        )
+                    }
+                    InspectorCard(
+                        label = "16-Variable Combined Profile (${report.sixteenConfig.code})",
+                        body = "${report.sixteenConfig.archetypeTitle} (${report.sixteenConfig.strategicVsReceptiveRatio})\n${report.sixteenConfig.combinedMechanics}",
+                    )
+                    if (detail.shortCode == "D" || detail.shortCode == "E") {
+                        InspectorCard(label = "PHS Educational Framing Notice", body = report.medicalDisclaimer)
+                    }
+                    if (onSaveNote != null) {
+                        val key = "variable:${detail.shortCode}"
+                        PersonalNoteCard(key, r16State?.mechanicNotes?.get(key).orEmpty(), onSaveNote)
+                    }
                 }
             }
             Spacer(modifier = Modifier.height(16.dp))
+        }
+    }
+}
+
+@Composable
+private fun PersonalNoteCard(
+    noteKey: String,
+    existingNote: String,
+    onSave: (String, String) -> Unit,
+) {
+    var draft by remember(noteKey, existingNote) { mutableStateOf(existingNote) }
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        shape = MaterialTheme.shapes.medium,
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.medium),
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Personal Observation Note ($noteKey)", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            OutlinedTextField(
+                value = draft,
+                onValueChange = { draft = it },
+                label = { Text("Lived evidence or experiment note") },
+                minLines = 2,
+                maxLines = 5,
+                modifier = Modifier.fillMaxWidth().testTag("inspector_note_input"),
+            )
+            Button(
+                onClick = { onSave(noteKey, draft) },
+                modifier = Modifier.testTag("inspector_save_note_button"),
+            ) {
+                Text("Save Note")
+            }
         }
     }
 }

@@ -140,7 +140,7 @@ object HdAssetLoader {
             ?: throw IllegalStateException("Unable to locate asset: $assetName")
     }
 
-    private fun readAssetText(context: Context?, assetName: String): String =
+    internal fun readAssetText(context: Context?, assetName: String): String =
         openAsset(context, assetName).bufferedReader().use { it.readText() }
 
     fun constants(context: Context? = null): HdConstantsBundle {

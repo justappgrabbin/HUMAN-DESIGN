@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -70,6 +71,14 @@ import com.example.ui.components.RaveBodyGraphSection
 import com.example.ui.viewmodel.AtlasUiState
 import com.example.ui.viewmodel.InspectorTarget
 
+private enum class BodyGraphSubTab(val label: String) {
+    GRAPH("BodyGraph"),
+    VARIABLES_PHS("Variables & PHS"),
+    LINES_384("384 Lines"),
+    DREAMRAVE("DreamRave"),
+    PENTA_FORMS("Penta, Wa & Forms"),
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun BodyGraphScreen(
@@ -79,14 +88,20 @@ fun BodyGraphScreen(
     onSaveChart: (existingId: String?, BirthInput, primary: Boolean) -> Unit,
     onDeleteChart: (String) -> Unit,
     onOpenInspector: (InspectorTarget?) -> Unit,
+    onSaveMechanicNote: (String, String) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val constants = remember(context) { HdAssetLoader.constants(context) }
 
+    var subTab by remember { mutableStateOf(BodyGraphSubTab.GRAPH) }
     var editingExistingChart by remember { mutableStateOf<SavedChart?>(null) }
     var showCreateChartSheet by remember { mutableStateOf(false) }
     var showTrustChainDialog by remember { mutableStateOf(false) }
+
+    BackHandler(enabled = subTab != BodyGraphSubTab.GRAPH) {
+        subTab = BodyGraphSubTab.GRAPH
+    }
 
     val chartsList = (state.chartsState as? UiState.Success)?.data.orEmpty()
     val activeSaved = chartsList.firstOrNull { it.id == state.selectedChartId }
@@ -150,68 +165,101 @@ fun BodyGraphScreen(
                     }
                 }
             } else if (chart != null) {
-                // 2) Birth Timestamp, Sensitivity Pill & Calculation Trust Chain
+                // 2) Sub-tab navigation (BodyGraph | Variables & PHS | 384 Lines | DreamRave | Penta & Forms)
                 item {
-                    ChartMetadataRibbon(
-                        chart = chart,
-                        sensitivity = state.sensitivityReport,
-                        onOpenTrustChain = { showTrustChainDialog = true },
-                        onEditBirthTime = { editingExistingChart = activeSaved },
-                    )
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(BodyGraphSubTab.entries) { entry ->
+                            FilterChip(
+                                selected = subTab == entry,
+                                onClick = { subTab = entry },
+                                label = { Text(entry.label, maxLines = 1) },
+                                modifier = Modifier.testTag("bg_subtab_${entry.name.lowercase()}"),
+                            )
+                        }
+                    }
                 }
 
-                // 2b) Multi-Frame Consciousness Layer Selector (Tropical / Draconic Mean / Draconic True / Fagan Sidereal)
-                item {
-                    ZodiacFrameLayerSelector(
-                        selectedFrame = state.selectedZodiacFrame,
-                        activeChart = chart,
-                        onSelectFrame = onSelectZodiacFrame,
-                    )
-                }
+                if (subTab != BodyGraphSubTab.GRAPH) {
+                    item {
+                        val initialVfTab = when (subTab) {
+                            BodyGraphSubTab.VARIABLES_PHS -> VariablesFormsTab.VARIABLES_PHS
+                            BodyGraphSubTab.LINES_384 -> VariablesFormsTab.LINES_384
+                            BodyGraphSubTab.DREAMRAVE -> VariablesFormsTab.DREAMRAVE
+                            BodyGraphSubTab.PENTA_FORMS -> VariablesFormsTab.PENTA_WA_FORMS
+                            BodyGraphSubTab.GRAPH -> VariablesFormsTab.VARIABLES_PHS
+                        }
+                        VariablesAndFormsSection(
+                            chart = chart,
+                            savedCharts = chartsList,
+                            initialTab = initialVfTab,
+                            transitInstant = state.transitInstant,
+                            onInspectGateNumber = { gateNum -> onOpenInspector(InspectorTarget.RawGate(gateNum)) },
+                        )
+                    }
+                } else {
+                    // 2) Birth Timestamp, Sensitivity Pill & Calculation Trust Chain
+                    item {
+                        ChartMetadataRibbon(
+                            chart = chart,
+                            sensitivity = state.sensitivityReport,
+                            onOpenTrustChain = { showTrustChainDialog = true },
+                            onEditBirthTime = { editingExistingChart = activeSaved },
+                        )
+                    }
 
-                // 3) Interactive Authentic Rave BodyGraph + Symmetrical Planet Tables + Variables
-                item {
-                    RaveBodyGraphSection(
-                        chart = chart,
-                        selectedInspector = state.inspectorTarget,
-                        onSelectInspector = onOpenInspector,
-                    )
-                }
+                    // 2b) Multi-Frame Consciousness Layer Selector (Tropical / Draconic Mean / Draconic True / Fagan Sidereal)
+                    item {
+                        ZodiacFrameLayerSelector(
+                            selectedFrame = state.selectedZodiacFrame,
+                            activeChart = chart,
+                            onSelectFrame = onSelectZodiacFrame,
+                        )
+                    }
 
-                // 4) 4-Column Quick Mechanics Grid + Incarnation Cross
-                item {
-                    QuickMechanicsCard(chart = chart)
-                }
+                    // 3) Interactive Authentic Rave BodyGraph + Symmetrical Planet Tables + Variables
+                    item {
+                        RaveBodyGraphSection(
+                            chart = chart,
+                            selectedInspector = state.inspectorTarget,
+                            onSelectInspector = onOpenInspector,
+                        )
+                    }
 
-                // 4b) Astrology Placements Table (Sign, Element, Modality, Decan, Dignity + Gate.Line)
-                item {
-                    AstrologyPlacementsSection(
-                        chart = chart,
-                        onSelectActivation = { side, act ->
-                            onOpenInspector(InspectorTarget.Activation(side, act))
-                        },
-                    )
-                }
+                    // 4) 4-Column Quick Mechanics Grid + Incarnation Cross
+                    item {
+                        QuickMechanicsCard(chart = chart)
+                    }
 
-                // 5) "First Know These Three Things"
-                item {
-                    FirstThreeThingsSection(chart = chart)
-                }
+                    // 4b) Astrology Placements Table (Sign, Element, Modality, Decan, Dignity + Gate.Line)
+                    item {
+                        AstrologyPlacementsSection(
+                            chart = chart,
+                            onSelectActivation = { side, act ->
+                                onOpenInspector(InspectorTarget.Activation(side, act))
+                            },
+                        )
+                    }
 
-                // 6) Defined Channels Expanded Cards
-                item {
-                    DefinedChannelsSection(
-                        chart = chart,
-                        onSelectChannel = { ch -> onOpenInspector(InspectorTarget.Channel(ch)) },
-                    )
-                }
+                    // 5) "First Know These Three Things"
+                    item {
+                        FirstThreeThingsSection(chart = chart)
+                    }
 
-                // 7) Circuitry Balance & Hanging / Split-Bridge Gates
-                item {
-                    CircuitryAndHangingSection(
-                        chart = chart,
-                        constants = constants,
-                    )
+                    // 6) Defined Channels Expanded Cards
+                    item {
+                        DefinedChannelsSection(
+                            chart = chart,
+                            onSelectChannel = { ch -> onOpenInspector(InspectorTarget.Channel(ch)) },
+                        )
+                    }
+
+                    // 7) Circuitry Balance & Hanging / Split-Bridge Gates
+                    item {
+                        CircuitryAndHangingSection(
+                            chart = chart,
+                            constants = constants,
+                        )
+                    }
                 }
 
                 item { Spacer(modifier = Modifier.height(24.dp)) }
@@ -245,6 +293,8 @@ fun BodyGraphScreen(
                 uncertaintyMinutes = saved.uncertaintyMinutes.toInt(),
                 nodeMode = NodeCalculationMode.fromWire(saved.nodeMode),
                 placeLabel = saved.placeLabel,
+                latitudeDeg = saved.latitudeDeg,
+                longitudeDeg = saved.longitudeDeg,
             ),
             initialPrimary = saved.primaryChart,
             allowDelete = chartsList.size > 1,
@@ -289,6 +339,8 @@ fun BodyGraphScreen(
                 target = target,
                 chart = chart,
                 constants = constants,
+                r16State = state.r16State,
+                onSaveNote = onSaveMechanicNote,
                 onDismiss = { onOpenInspector(null) },
             )
         }

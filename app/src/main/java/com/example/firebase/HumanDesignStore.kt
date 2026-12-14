@@ -16,6 +16,8 @@ interface HumanDesignStore {
         nodeMode: NodeCalculationMode,
         placeLabel: String?,
         primaryChart: Boolean,
+        latitudeDeg: Double? = null,
+        longitudeDeg: Double? = null,
     ): Result<String>
 
     suspend fun updateChart(
@@ -30,6 +32,8 @@ interface HumanDesignStore {
         nodeMode: NodeCalculationMode,
         placeLabel: String?,
         primaryChart: Boolean,
+        latitudeDeg: Double? = null,
+        longitudeDeg: Double? = null,
     ): Result<Unit>
 
     suspend fun deleteChart(userId: String, chartId: String): Result<Unit>

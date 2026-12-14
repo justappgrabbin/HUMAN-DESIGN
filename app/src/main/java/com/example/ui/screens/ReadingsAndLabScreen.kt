@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.content.Intent
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -68,11 +69,13 @@ import com.example.firebase.ClaimOutcomeStatus
 import com.example.firebase.ClaimTrial
 import com.example.firebase.ExperimentVerdict
 import com.example.firebase.LabFrameCategory
+import com.example.firebase.Resonance16Store
 import com.example.firebase.ResonanceBeacon
 import com.example.firebase.ResonanceLink
 import com.example.firebase.ResonanceLinkStatus
 import com.example.firebase.SelfExperimentEntry
 import com.example.firebase.StudyLibraryStore
+import com.example.firebase.UiState
 import com.example.ui.viewmodel.AtlasUiState
 import com.example.ui.viewmodel.DeepMapKind
 import com.example.ui.viewmodel.QuestionLensKind
@@ -84,6 +87,7 @@ private enum class ReadingsSubTab(val label: String) {
     BODY_CAREER("Body & Career"),
     LAB("Science Lab"),
     RESONANCE("Resonance Network"),
+    WORKBENCH_16("Trackers & 1.6 Lab"),
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -111,6 +115,9 @@ fun ReadingsAndLabScreen(
     onProposeResonanceExchange: (ResonanceMatchResult, String) -> Unit,
     onRespondToResonanceLink: (String, ResonanceLinkStatus) -> Unit,
     onAskCoachForExchange: (ResonanceMatchResult) -> Unit,
+    r16Store: Resonance16Store? = null,
+    onSelectChart: (String) -> Unit = {},
+    onShowMessage: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -124,6 +131,9 @@ fun ReadingsAndLabScreen(
     }
 
     var subTab by remember { mutableStateOf(ReadingsSubTab.DEEP_MAPS) }
+    BackHandler(enabled = subTab != ReadingsSubTab.DEEP_MAPS) {
+        subTab = ReadingsSubTab.DEEP_MAPS
+    }
     var showAddExperimentDialog by remember { mutableStateOf(false) }
     var editingExperiment by remember { mutableStateOf<SelfExperimentEntry?>(null) }
     var showAddClaimDialog by remember { mutableStateOf(false) }
@@ -196,6 +206,25 @@ fun ReadingsAndLabScreen(
             }
 
             when (subTab) {
+                ReadingsSubTab.WORKBENCH_16 -> {
+                    val store = r16Store
+                    if (store != null) {
+                        item {
+                            val savedCharts = (state.chartsState as? UiState.Success)?.data.orEmpty()
+                            AutoMindWorkbenchSection(
+                                chart = state.activeFrameChart ?: chart,
+                                chartId = state.selectedChartId ?: "default",
+                                savedCharts = savedCharts,
+                                studyDocs = state.studyDocs,
+                                r16State = state.r16State,
+                                r16Store = store,
+                                onSelectChart = onSelectChart,
+                                onShowMessage = onShowMessage,
+                            )
+                        }
+                    }
+                }
+
                 ReadingsSubTab.DEEP_MAPS -> {
                     item {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

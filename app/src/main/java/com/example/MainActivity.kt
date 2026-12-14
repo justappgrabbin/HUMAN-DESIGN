@@ -298,6 +298,7 @@ private fun HumanDesignWorkspace(
                         onSaveChart = mainViewModel::saveChart,
                         onDeleteChart = mainViewModel::deleteChart,
                         onOpenInspector = mainViewModel::openInspector,
+                        onSaveMechanicNote = mainViewModel::saveMechanicNote,
                     )
 
                     TopDestination.READINGS_LAB -> ReadingsAndLabScreen(
@@ -318,6 +319,9 @@ private fun HumanDesignWorkspace(
                             selectedTabName = TopDestination.AI_CONSULTANT.name
                             aiViewModel.requestCustomExchangeCoachPlan(match)
                         },
+                        r16Store = mainViewModel.r16Store,
+                        onSelectChart = mainViewModel::selectChart,
+                        onShowMessage = mainViewModel::showMessage,
                     )
 
                     TopDestination.CYCLES_SYNASTRY -> CyclesAndSynastryScreen(
@@ -329,6 +333,9 @@ private fun HumanDesignWorkspace(
                         onUpdateReturnsYear = mainViewModel::updateReturnsYear,
                         onSelectPartnerSavedChart = mainViewModel::selectPartnerSavedChart,
                         onApplyCustomPartner = mainViewModel::applyCustomPartnerInput,
+                        onInspectGate = { gateNum -> mainViewModel.openInspector(com.example.ui.viewmodel.InspectorTarget.RawGate(gateNum)) },
+                        onDismissInspector = { mainViewModel.openInspector(null) },
+                        onSaveMechanicNote = mainViewModel::saveMechanicNote,
                     )
 
                     TopDestination.AI_CONSULTANT -> AiConsultantScreen(

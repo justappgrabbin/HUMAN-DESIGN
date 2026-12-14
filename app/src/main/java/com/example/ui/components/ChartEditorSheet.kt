@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -46,6 +48,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.example.engine.AstrologyEngine
 import com.example.engine.BirthInput
 import com.example.engine.BodyGraphAnalyzer
 import com.example.firebase.NodeCalculationMode
@@ -88,11 +91,16 @@ fun ChartEditorSheet(
     var timezoneId by remember { mutableStateOf(initialInput.timezoneId) }
     var offsetMinutesText by remember { mutableStateOf(initialInput.utcOffsetMinutes.toString()) }
     var placeLabel by remember { mutableStateOf(initialInput.placeLabel.orEmpty()) }
+    var latitudeText by remember { mutableStateOf(initialInput.latitudeDeg?.let { "%.4f".format(it) }.orEmpty()) }
+    var longitudeText by remember { mutableStateOf(initialInput.longitudeDeg?.let { "%.4f".format(it) }.orEmpty()) }
     var uncertaintyMinutes by remember { mutableIntStateOf(initialInput.uncertaintyMinutes) }
     var nodeMode by remember { mutableStateOf(initialInput.nodeMode) }
     var primaryChart by remember { mutableStateOf(initialPrimary) }
     var tzMenuExpanded by remember { mutableStateOf(false) }
     var validationError by remember { mutableStateOf<String?>(null) }
+
+    val parsedLat = latitudeText.trim().toDoubleOrNull()
+    val parsedLon = longitudeText.trim().toDoubleOrNull()
 
     val draftInput = BirthInput(
         name = name.trim(),
@@ -103,6 +111,8 @@ fun ChartEditorSheet(
         uncertaintyMinutes = uncertaintyMinutes,
         nodeMode = nodeMode,
         placeLabel = placeLabel.trim().takeIf { it.isNotEmpty() },
+        latitudeDeg = parsedLat,
+        longitudeDeg = parsedLon,
     )
     val showsChinaDstAdvisory = remember(draftInput) {
         BodyGraphAnalyzer.isChinaDstRisk(draftInput)
@@ -152,6 +162,31 @@ fun ChartEditorSheet(
                     singleLine = true,
                     modifier = Modifier.weight(0.9f).testTag("editor_birth_time"),
                 )
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Quick Global City Coordinates (for Houses & ACG)",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(AstrologyEngine.CITY_PRESETS, key = { "${it.name}_${it.country}" }) { city ->
+                        val active = placeLabel.contains(city.name, ignoreCase = true)
+                        FilterChip(
+                            selected = active,
+                            onClick = {
+                                placeLabel = "${city.name}, ${city.country}"
+                                timezoneId = city.timezoneId
+                                offsetMinutesText = city.utcOffsetMinutes.toString()
+                                latitudeText = "%.4f".format(city.latitudeDeg)
+                                longitudeText = "%.4f".format(city.longitudeDeg)
+                            },
+                            label = { Text(city.name) },
+                            modifier = Modifier.testTag("editor_city_${city.name.lowercase().replace(' ', '_')}"),
+                        )
+                    }
+                }
             }
 
             ExposedDropdownMenuBox(
@@ -204,6 +239,30 @@ fun ChartEditorSheet(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     modifier = Modifier.weight(0.8f).testTag("editor_offset_minutes"),
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                OutlinedTextField(
+                    value = latitudeText,
+                    onValueChange = { latitudeText = it },
+                    label = { Text("Latitude (°N + / °S -)") },
+                    placeholder = { Text("e.g. 40.7128") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.weight(1f).testTag("editor_latitude"),
+                )
+                OutlinedTextField(
+                    value = longitudeText,
+                    onValueChange = { longitudeText = it },
+                    label = { Text("Longitude (°E + / °W -)") },
+                    placeholder = { Text("e.g. -74.0060") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.weight(1f).testTag("editor_longitude"),
                 )
             }
 

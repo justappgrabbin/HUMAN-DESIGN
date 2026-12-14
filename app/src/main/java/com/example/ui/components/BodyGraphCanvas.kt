@@ -18,9 +18,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -86,6 +89,15 @@ private data class ParsedBodyGraphGeometry(
     val gateBadges: Map<Int, Offset>,
 )
 
+enum class BodyGraphLayerFilter(val label: String) {
+    ALL("All Layers"),
+    PERSONALITY("Personality Only"),
+    DESIGN("Design Only"),
+    INDIVIDUAL("Individual"),
+    TRIBAL("Tribal"),
+    COLLECTIVE("Collective"),
+}
+
 @Composable
 fun RaveBodyGraphSection(
     chart: CalculatedChart,
@@ -122,6 +134,24 @@ fun RaveBodyGraphSection(
     }
 
     var showSubstructure by remember { mutableStateOf(false) }
+    var layerFilter by remember { mutableStateOf(BodyGraphLayerFilter.ALL) }
+
+    val highlightedGates = remember(chart, layerFilter) {
+        when (layerFilter) {
+            BodyGraphLayerFilter.ALL -> chart.allActivatedGateNumbers
+            BodyGraphLayerFilter.PERSONALITY -> chart.personalityActivations.map { it.gate }.toSet()
+            BodyGraphLayerFilter.DESIGN -> chart.designActivations.map { it.gate }.toSet()
+            BodyGraphLayerFilter.INDIVIDUAL -> chart.definedChannels
+                .filter { it.circuitGroup.equals("Individual", ignoreCase = true) }
+                .flatMap { listOf(it.gates.first, it.gates.second) }.toSet()
+            BodyGraphLayerFilter.TRIBAL -> chart.definedChannels
+                .filter { it.circuitGroup.equals("Tribal", ignoreCase = true) }
+                .flatMap { listOf(it.gates.first, it.gates.second) }.toSet()
+            BodyGraphLayerFilter.COLLECTIVE -> chart.definedChannels
+                .filter { it.circuitGroup.equals("Collective", ignoreCase = true) }
+                .flatMap { listOf(it.gates.first, it.gates.second) }.toSet()
+        }
+    }
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -131,7 +161,19 @@ fun RaveBodyGraphSection(
             variables = chart.variables,
             onToggleSubstructure = { showSubstructure = !showSubstructure },
             showSubstructure = showSubstructure,
+            onTapArrow = { code -> onSelectInspector(InspectorTarget.Variable(code)) },
         )
+
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(BodyGraphLayerFilter.entries) { filter ->
+                FilterChip(
+                    selected = layerFilter == filter,
+                    onClick = { layerFilter = filter },
+                    label = { Text(filter.label) },
+                    modifier = Modifier.testTag("bg_layer_filter_${filter.name.lowercase()}"),
+                )
+            }
+        }
 
         Card(
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -165,6 +207,8 @@ fun RaveBodyGraphSection(
                     BodyGraphCanvas(
                         geometry = geometry,
                         chart = chart,
+                        layerFilter = layerFilter,
+                        highlightedGates = highlightedGates,
                         selectedInspector = selectedInspector,
                         onSelectInspector = onSelectInspector,
                         modifier = Modifier
@@ -200,7 +244,7 @@ fun RaveBodyGraphSection(
                         LegendChip(color = TerracottaDesign, secondaryColor = MaterialTheme.colorScheme.onSurface, label = "Dual")
                     }
                     Text(
-                        text = "Tap any center, gate, or planet",
+                        text = "Tap arrow, center, gate, or planet",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -243,43 +287,88 @@ private fun VariablesBanner(
     variables: HumanDesignVariables,
     showSubstructure: Boolean,
     onToggleSubstructure: () -> Unit,
+    onTapArrow: (String) -> Unit,
 ) {
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
         shape = MaterialTheme.shapes.medium,
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.medium)
-            .clickable { onToggleSubstructure() }
-            .testTag("variables_banner_toggle"),
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.medium),
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
                 Text(
-                    text = "VARIABLES ${variables.code}",
+                    text = "4 TRANSFORMATIONS · ${variables.code}",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.SemiBold,
                 )
                 Text(
-                    text = "D: ${variables.determination.direction.arrowGlyph()} ${variables.determination.colorName} • E: ${variables.environment.direction.arrowGlyph()} ${variables.environment.colorName} • M: ${variables.motivation.direction.arrowGlyph()} ${variables.motivation.colorName}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = if (showSubstructure) "Hide C·T·B" else "Show C·T·B",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .clip(MaterialTheme.shapes.extraSmall)
+                        .clickable { onToggleSubstructure() }
+                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                        .testTag("variables_banner_toggle"),
                 )
             }
-            Text(
-                text = if (showSubstructure) "Hide C·T·B" else "Show C·T·B",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.SemiBold,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                VariableArrowPill("D", variables.determination.direction.arrowGlyph(), "Digestion C${variables.determination.color}", isDesign = true, onClick = { onTapArrow("D") }, modifier = Modifier.weight(1f))
+                VariableArrowPill("E", variables.environment.direction.arrowGlyph(), "Env C${variables.environment.color}", isDesign = true, onClick = { onTapArrow("E") }, modifier = Modifier.weight(1f))
+                VariableArrowPill("P", variables.perspective.direction.arrowGlyph(), "View C${variables.perspective.color}", isDesign = false, onClick = { onTapArrow("P") }, modifier = Modifier.weight(1f))
+                VariableArrowPill("M", variables.motivation.direction.arrowGlyph(), "Motiv C${variables.motivation.color}", isDesign = false, onClick = { onTapArrow("M") }, modifier = Modifier.weight(1f))
+            }
         }
+    }
+}
+
+@Composable
+private fun VariableArrowPill(
+    shortCode: String,
+    glyph: String,
+    subtitle: String,
+    isDesign: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .clip(MaterialTheme.shapes.small)
+            .background(MaterialTheme.colorScheme.surface)
+            .border(1.dp, if (isDesign) TerracottaDesign.copy(alpha = 0.6f) else MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.small)
+            .clickable { onClick() }
+            .padding(horizontal = 6.dp, vertical = 6.dp)
+            .testTag("variable_arrow_$shortCode"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            text = "$shortCode $glyph",
+            style = MaterialTheme.typography.titleSmall,
+            color = if (isDesign) TerracottaDesign else MaterialTheme.colorScheme.onSurface,
+            fontWeight = FontWeight.Bold,
+        )
+        Text(
+            text = subtitle,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+        )
     }
 }
 
@@ -367,6 +456,8 @@ private fun PlanetaryColumn(
 private fun BodyGraphCanvas(
     geometry: ParsedBodyGraphGeometry,
     chart: CalculatedChart,
+    layerFilter: BodyGraphLayerFilter,
+    highlightedGates: Set<Int>,
     selectedInspector: InspectorTarget?,
     onSelectInspector: (InspectorTarget) -> Unit,
     modifier: Modifier = Modifier,
@@ -386,9 +477,18 @@ private fun BodyGraphCanvas(
     val gateMap = remember(chart) { chart.gateMap }
     val definedCenterSet = remember(chart) { chart.definedCenters.toSet() }
     val definedChannelSet = remember(chart) { chart.definedChannels }
-    val activeBadgeKeys = remember(chart) { chart.allActivatedGateNumbers }
-    val activeChannelGates = remember(chart) {
-        chart.definedChannels.flatMap { listOf(it.gates.first, it.gates.second) }.toSet()
+    val activeBadgeKeys = remember(highlightedGates) { highlightedGates }
+    val activeChannelGates = remember(chart, layerFilter) {
+        chart.definedChannels
+            .filter { ch ->
+                when (layerFilter) {
+                    BodyGraphLayerFilter.INDIVIDUAL -> ch.circuitGroup.equals("Individual", ignoreCase = true)
+                    BodyGraphLayerFilter.TRIBAL -> ch.circuitGroup.equals("Tribal", ignoreCase = true)
+                    BodyGraphLayerFilter.COLLECTIVE -> ch.circuitGroup.equals("Collective", ignoreCase = true)
+                    else -> true
+                }
+            }
+            .flatMap { listOf(it.gates.first, it.gates.second) }.toSet()
     }
 
     val aspect = geometry.viewBoxWidth / geometry.viewBoxHeight
@@ -414,8 +514,10 @@ private fun BodyGraphCanvas(
                         val summary = gateMap[nearestBadge.key]
                         if (summary != null) {
                             onSelectInspector(InspectorTarget.Gate(summary))
-                            return@detectTapGestures
+                        } else {
+                            onSelectInspector(InspectorTarget.RawGate(nearestBadge.key))
                         }
+                        return@detectTapGestures
                     }
 
                     // 2) Check Center bounds
@@ -462,12 +564,20 @@ private fun BodyGraphCanvas(
             }
 
             // Layer 2: Special 10-20-34-57 Integration bridge connectors
-            drawIntegrationConnectors(geometry, gateMap, personalityColor)
+            if (layerFilter == BodyGraphLayerFilter.ALL || layerFilter == BodyGraphLayerFilter.INDIVIDUAL) {
+                drawIntegrationConnectors(geometry, gateMap, personalityColor)
+            }
 
-            // Layer 3: Activated gate tracks (Design Coral-Red, Personality Ink, Both Diagonal Stripes)
+            // Layer 3: Activated gate tracks filtered by layer/circuit
             gateMap.forEach { (gateNum, summary) ->
+                if (!highlightedGates.contains(gateNum)) return@forEach
                 val path = geometry.gatePaths["Gate$gateNum"] ?: return@forEach
-                drawActivatedGatePath(path = path, owner = summary.owner, personalityColor = personalityColor)
+                val effectiveOwner = when (layerFilter) {
+                    BodyGraphLayerFilter.PERSONALITY -> ActivationOwner.PERSONALITY
+                    BodyGraphLayerFilter.DESIGN -> ActivationOwner.DESIGN
+                    else -> summary.owner
+                }
+                drawActivatedGatePath(path = path, owner = effectiveOwner, personalityColor = personalityColor)
             }
 
             // Highlight selected channel gates

@@ -123,6 +123,8 @@ data class BirthInput(
     val uncertaintyMinutes: Int = 0,
     val nodeMode: NodeCalculationMode = NodeCalculationMode.TRUE,
     val placeLabel: String? = null,
+    val latitudeDeg: Double? = null,
+    val longitudeDeg: Double? = null,
 )
 
 data class PlanetaryActivation(

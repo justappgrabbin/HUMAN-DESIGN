@@ -29,6 +29,8 @@ import com.example.firebase.HumanDesignStore
 import com.example.firebase.LabFrameCategory
 import com.example.firebase.LocalChartCircleMeta
 import com.example.firebase.NodeCalculationMode
+import com.example.firebase.Resonance16Snapshot
+import com.example.firebase.Resonance16Store
 import com.example.firebase.ResonanceBeacon
 import com.example.firebase.ResonanceLink
 import com.example.firebase.ResonanceLinkStatus
@@ -38,6 +40,7 @@ import com.example.firebase.ScienceCalibrationSummary
 import com.example.firebase.SelfExperimentEntry
 import com.example.firebase.SelfManualProfile
 import com.example.firebase.StudyLibraryStore
+import com.example.firebase.StudyReferenceDoc
 import com.example.firebase.UiState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -63,7 +66,9 @@ sealed interface InspectorTarget {
     data class Center(val centerId: CenterId) : InspectorTarget
     data class Channel(val channel: DefinedChannel) : InspectorTarget
     data class Gate(val gate: ActivatedGateSummary) : InspectorTarget
+    data class RawGate(val gateNumber: Int) : InspectorTarget
     data class Activation(val sideLabel: String, val activation: PlanetaryActivation) : InspectorTarget
+    data class Variable(val shortCode: String) : InspectorTarget
 }
 
 enum class DeepMapKind(val wireKey: String, val title: String, val subtitle: String) {
@@ -137,6 +142,8 @@ data class AtlasUiState(
     val resonanceMatches: List<ResonanceMatchResult> = emptyList(),
     val cloudBeaconsCount: Int = 0,
     val myResonanceLinks: List<ResonanceLink> = emptyList(),
+    val r16State: Resonance16Snapshot = Resonance16Snapshot(),
+    val studyDocs: List<StudyReferenceDoc> = emptyList(),
     val isSignedInUser: Boolean = false,
     val snackbarMessage: String? = null,
 ) {
@@ -153,8 +160,10 @@ class MainViewModel(
     private val resonanceRepository: ResonanceRepository,
 ) : ViewModel() {
 
+    val r16Store = Resonance16Store(appContext)
+
     private val _uiState = MutableStateFlow(
-        AtlasUiState(isSignedInUser = false)
+        AtlasUiState(isSignedInUser = false, r16State = r16Store.stateFlow.value)
     )
     val uiState: StateFlow<AtlasUiState> = _uiState.asStateFlow()
 
@@ -166,6 +175,20 @@ class MainViewModel(
         observeUserCharts()
         observeActiveChartChildren()
         observeResonanceNetwork()
+        observeResonance16AndStudyDocs()
+    }
+
+    private fun observeResonance16AndStudyDocs() {
+        viewModelScope.launch {
+            r16Store.stateFlow.collectLatest { snap ->
+                _uiState.update { it.copy(r16State = snap) }
+            }
+        }
+        viewModelScope.launch {
+            studyLibrary.docsFlow.collectLatest { docs ->
+                _uiState.update { it.copy(studyDocs = docs) }
+            }
+        }
     }
 
     private fun observeUserCharts() {
@@ -191,6 +214,8 @@ class MainViewModel(
                             nodeMode = NodeCalculationMode.TRUE,
                             placeLabel = "New York, NY",
                             primaryChart = true,
+                            latitudeDeg = 40.7128,
+                            longitudeDeg = -74.0060,
                         )
                         return@collectLatest
                     }
@@ -368,6 +393,8 @@ class MainViewModel(
         uncertaintyMinutes = uncertaintyMinutes.toInt(),
         nodeMode = NodeCalculationMode.fromWire(nodeMode),
         placeLabel = placeLabel,
+        latitudeDeg = latitudeDeg,
+        longitudeDeg = longitudeDeg,
     )
 
     private fun recomputeAllForChart(saved: SavedChart, allCharts: List<SavedChart>) {
@@ -481,6 +508,8 @@ class MainViewModel(
                     nodeMode = input.nodeMode,
                     placeLabel = input.placeLabel,
                     primaryChart = primaryChart,
+                    latitudeDeg = input.latitudeDeg,
+                    longitudeDeg = input.longitudeDeg,
                 )
             } else {
                 repository.updateChart(
@@ -495,6 +524,8 @@ class MainViewModel(
                     nodeMode = input.nodeMode,
                     placeLabel = input.placeLabel,
                     primaryChart = primaryChart,
+                    latitudeDeg = input.latitudeDeg,
+                    longitudeDeg = input.longitudeDeg,
                 ).map { existingId }
             }
             result.onSuccess { id ->
@@ -770,6 +801,15 @@ class MainViewModel(
                     _uiState.update { it.copy(snackbarMessage = err.localizedMessage ?: "Unable to update link.") }
                 }
         }
+    }
+
+    fun saveMechanicNote(key: String, note: String) {
+        r16Store.saveMechanicNote(key, note)
+        _uiState.update { it.copy(snackbarMessage = "Mechanic note saved.") }
+    }
+
+    fun showMessage(message: String) {
+        _uiState.update { it.copy(snackbarMessage = message) }
     }
 
     fun clearSnackbar() {

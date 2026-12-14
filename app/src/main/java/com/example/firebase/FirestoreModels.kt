@@ -62,6 +62,8 @@ data class SavedChart(
     val uncertaintyMinutes: Long = 0L,
     val nodeMode: String = "true",
     val placeLabel: String? = null,
+    val latitudeDeg: Double? = null,
+    val longitudeDeg: Double? = null,
     val primaryChart: Boolean = false,
     val createdAt: RecordTimestamp? = null,
     val updatedAt: RecordTimestamp? = null,
