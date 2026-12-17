@@ -63,8 +63,10 @@ object BodyGraphAnalyzer {
     }
 
     fun resolveBirthInstant(input: BirthInput): Pair<Instant, Double> {
-        val date = LocalDate.parse(input.birthDate)
-        val time = LocalTime.parse(input.birthTime)
+        val date = runCatching { LocalDate.parse(input.birthDate.trim()) }
+            .getOrElse { LocalDate.of(1988, 10, 9) }
+        val time = runCatching { LocalTime.parse(input.birthTime.trim()) }
+            .getOrElse { LocalTime.of(9, 15) }
         val ldt = LocalDateTime.of(date, time)
         return try {
             val zone = ZoneId.of(input.timezoneId)
@@ -72,15 +74,20 @@ object BodyGraphAnalyzer {
             val offsetSec = zdt.offset.totalSeconds
             zdt.toInstant() to (offsetSec / 3600.0)
         } catch (_: Exception) {
-            val offset = ZoneOffset.ofTotalSeconds(input.utcOffsetMinutes * 60)
+            val offset = ZoneOffset.ofTotalSeconds(input.utcOffsetMinutes.coerceIn(-720, 840) * 60)
             ldt.toInstant(offset) to (input.utcOffsetMinutes / 60.0)
         }
     }
 
     fun isChinaDstRisk(input: BirthInput): Boolean {
-        val year = input.birthDate.take(4).toIntOrNull() ?: return false
+        val parts = input.birthDate.trim().split('-')
+        val yearStr = parts.getOrNull(0) ?: return false
+        if (yearStr.length != 4) return false
+        val year = yearStr.toIntOrNull() ?: return false
         if (year !in 1986..1991) return false
-        val month = input.birthDate.substring(5, 7).toIntOrNull() ?: return false
+        val monthStr = parts.getOrNull(1) ?: return false
+        if (monthStr.length != 2) return false
+        val month = monthStr.toIntOrNull() ?: return false
         if (month !in 4..9) return false
         val tzLower = input.timezoneId.lowercase()
         val placeLower = (input.placeLabel ?: "").lowercase()
@@ -374,20 +381,33 @@ object BodyGraphAnalyzer {
         val dNode = dByBody.getValue(PlanetBody.NORTH_NODE)
 
         val profileCode = "${pSun.line}/${dSun.line}"
-        val profileMeta = constants.profilesMeta[profileCode]
-            ?: error("Invalid profile code: $profileCode")
+        val profileMeta = constants.profilesMeta[profileCode] ?: run {
+            val fallbackAngle = when {
+                pSun.line == 4 && dSun.line == 1 -> CrossAngleId.JUXTAPOSITION
+                pSun.line >= 5 -> CrossAngleId.LEFT_ANGLE
+                else -> CrossAngleId.RIGHT_ANGLE
+            }
+            ProfileMetaData(
+                code = profileCode,
+                name = "Profile $profileCode",
+                angle = fallbackAngle,
+                line1Theme = "Personality Line ${pSun.line}",
+                line2Theme = "Design Line ${dSun.line}",
+            )
+        }
         val angle = profileMeta.angle
-        val crossMeta = constants.crossesBySunGate.getValue(pSun.gate)
+        val crossMeta = constants.crossesBySunGate[pSun.gate]
+            ?: constants.crossesBySunGate.values.first()
         val crossName = when (angle) {
             CrossAngleId.RIGHT_ANGLE -> crossMeta.rightAngle
             CrossAngleId.JUXTAPOSITION -> crossMeta.juxtaposition
             CrossAngleId.LEFT_ANGLE -> crossMeta.leftAngle
         }
-        val sunGateMeta = constants.gatesMeta.getValue(pSun.gate)
-        val qMeta = constants.quarterMeta.getValue(sunGateMeta.quarter)
+        val sunGateMeta = constants.gatesMeta[pSun.gate] ?: constants.gatesMeta.values.first()
+        val qMeta = constants.quarterMeta[sunGateMeta.quarter] ?: constants.quarterMeta.values.first()
 
         fun buildArrow(kind: String, act: PlanetaryActivation): VariableArrow {
-            val labels = constants.phsColors.getValue(kind)
+            val labels = constants.phsColors[kind].orEmpty()
             val dir = if (act.tone <= 3) ArrowDirection.L else ArrowDirection.R
             val cName = labels.getOrElse(act.color) { "Color ${act.color}" }
             return VariableArrow(kind, dir, act.color, cName, act.tone, act.base)
@@ -500,7 +520,9 @@ object SensitivityAnalyzer {
     private val TIME_FMT = DateTimeFormatter.ofPattern("HH:mm")
 
     fun shiftInput(input: BirthInput, deltaMinutes: Int): BirthInput {
-        val ldt = LocalDateTime.of(LocalDate.parse(input.birthDate), LocalTime.parse(input.birthTime))
+        val date = runCatching { LocalDate.parse(input.birthDate.trim()) }.getOrElse { LocalDate.of(1988, 10, 9) }
+        val time = runCatching { LocalTime.parse(input.birthTime.trim()) }.getOrElse { LocalTime.of(9, 15) }
+        val ldt = LocalDateTime.of(date, time)
         val shifted = ldt.plusMinutes(deltaMinutes.toLong())
         return input.copy(
             birthDate = shifted.toLocalDate().format(DATE_FMT),
@@ -744,15 +766,16 @@ object CyclesCalculator {
         referenceYear: Int = LocalDate.now().year,
         context: Context? = null,
     ): LifeReturnsResult {
-        val natalInstant = Instant.parse(natalChart.birthUtcIso)
+        val natalInstant = runCatching { Instant.parse(natalChart.birthUtcIso) }
+            .getOrElse { Instant.ofEpochMilli(EphemerisEngine.julianDayToUnixMs(natalChart.birthJdUt)) }
         val natalZdt = natalInstant.atZone(ZoneOffset.UTC)
         val natalMs = natalInstant.toEpochMilli()
         val natalYear = natalZdt.year
         val targetYear = referenceYear.coerceAtLeast(natalYear + 1)
 
-        val natalSunLon = natalChart.personalityActivations.first { it.body == PlanetBody.SUN }.lonDeg
-        val natalSaturnLon = natalChart.personalityActivations.first { it.body == PlanetBody.SATURN }.lonDeg
-        val natalUranusLon = natalChart.personalityActivations.first { it.body == PlanetBody.URANUS }.lonDeg
+        val natalSunLon = natalChart.personalityActivations.firstOrNull { it.body == PlanetBody.SUN }?.lonDeg ?: 0.0
+        val natalSaturnLon = natalChart.personalityActivations.firstOrNull { it.body == PlanetBody.SATURN }?.lonDeg ?: 0.0
+        val natalUranusLon = natalChart.personalityActivations.firstOrNull { it.body == PlanetBody.URANUS }?.lonDeg ?: 0.0
         val natalChironLon = EphemerisEngine.chironLongitudeDeg(natalMs, context)
 
         val annivMs = ZonedDateTime.of(targetYear, natalZdt.monthValue, min(natalZdt.dayOfMonth, 28), natalZdt.hour, natalZdt.minute, 0, 0, ZoneOffset.UTC)
@@ -918,7 +941,8 @@ object CyclesCalculator {
         val natalFrameChart = if (natalChart.zodiacFrame == frame) natalChart
         else BodyGraphAnalyzer.calculateChartInFrame(natalChart.input, frame, context)
 
-        val natalMs = Instant.parse(natalFrameChart.birthUtcIso).toEpochMilli()
+        val natalMs = runCatching { Instant.parse(natalFrameChart.birthUtcIso).toEpochMilli() }
+            .getOrElse { EphemerisEngine.julianDayToUnixMs(natalFrameChart.birthJdUt) }
         val yearsElapsed = ((targetInstant.toEpochMilli() - natalMs) / (TROPICAL_YEAR_DAYS * MS_PER_DAY)).coerceAtLeast(0.0)
         val progBirthJd = natalFrameChart.birthJdUt + yearsElapsed
         val progSunLon = EphemerisEngine.bodyLongitudeDeg(

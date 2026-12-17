@@ -17,16 +17,16 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Hub
-import androidx.compose.material.icons.filled.Timeline
+import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.Palette
-import androidx.compose.material.icons.outlined.Timeline
+import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -64,13 +64,13 @@ import com.example.firebase.AiRepository
 import com.example.firebase.HumanDesignStore
 import com.example.firebase.LabFrameCategory
 import com.example.firebase.LocalHumanDesignRepository
-import com.example.firebase.PlaceholderAiRepository
+import com.example.firebase.LocalSynthesisAiRepository
 import com.example.firebase.ResonanceRepository
 import com.example.firebase.StudyLibraryStore
 import com.example.ui.screens.AiConsultantScreen
 import com.example.ui.screens.BodyGraphScreen
-import com.example.ui.screens.CyclesAndSynastryScreen
-import com.example.ui.screens.ReadingsAndLabScreen
+import com.example.ui.screens.ResonanceNetworkScreen
+import com.example.ui.screens.ScienceLabScreen
 import com.example.ui.theme.AppThemePreset
 import com.example.ui.theme.HumanDesignTheme
 import com.example.ui.viewmodel.AiConsultantViewModel
@@ -83,8 +83,8 @@ private enum class TopDestination(
     val unselectedIcon: ImageVector,
 ) {
     BODYGRAPH("bodygraph", R.string.nav_bodygraph, Icons.Filled.Hub, Icons.Outlined.Hub),
-    READINGS_LAB("readings_lab", R.string.nav_readings_lab, Icons.AutoMirrored.Filled.MenuBook, Icons.AutoMirrored.Outlined.MenuBook),
-    CYCLES_SYNASTRY("cycles_synastry", R.string.nav_cycles_synastry, Icons.Filled.Timeline, Icons.Outlined.Timeline),
+    RESONANCE("resonance", R.string.nav_resonance, Icons.Filled.Groups, Icons.Outlined.Groups),
+    SCIENCE("science", R.string.nav_science, Icons.Filled.Science, Icons.Outlined.Science),
     AI_CONSULTANT("ai_consultant", R.string.nav_ai_consultant, Icons.Filled.AutoAwesome, Icons.Outlined.AutoAwesome),
 }
 
@@ -120,7 +120,7 @@ private fun HumanDesignWorkspace(
     val store: HumanDesignStore = remember(context) { LocalHumanDesignRepository(context) }
     val studyLibrary = remember(context) { StudyLibraryStore(context) }
     val resonanceRepository = remember(context) { ResonanceRepository(context) }
-    val aiRepository: AiRepository = remember { PlaceholderAiRepository() }
+    val aiRepository: AiRepository = remember(context) { LocalSynthesisAiRepository(context.applicationContext) }
 
     val mainViewModel: MainViewModel = viewModel(
         key = "main_$effectiveUserId",
@@ -299,19 +299,22 @@ private fun HumanDesignWorkspace(
                         onDeleteChart = mainViewModel::deleteChart,
                         onOpenInspector = mainViewModel::openInspector,
                         onSaveMechanicNote = mainViewModel::saveMechanicNote,
+                        onSelectMapKind = mainViewModel::selectMapKind,
+                        onSelectQuestionLens = mainViewModel::selectQuestionLens,
+                        onSelectTopicFocus = mainViewModel::selectTopicFocus,
+                        onUpdateTransitInstant = mainViewModel::updateTransitInstant,
+                        onSelectTransitFrame = mainViewModel::selectTransitFrame,
+                        onUpdateProgressionInstant = mainViewModel::updateProgressionInstant,
+                        onSelectProgressionFrame = mainViewModel::selectProgressionFrame,
+                        onUpdateReturnsYear = mainViewModel::updateReturnsYear,
+                        onShowMessage = mainViewModel::showMessage,
                     )
 
-                    TopDestination.READINGS_LAB -> ReadingsAndLabScreen(
+                    TopDestination.RESONANCE -> ResonanceNetworkScreen(
                         state = atlasState,
                         onSelectMapKind = mainViewModel::selectMapKind,
                         onSelectQuestionLens = mainViewModel::selectQuestionLens,
                         onSelectTopicFocus = mainViewModel::selectTopicFocus,
-                        onAddExperiment = mainViewModel::addExperiment,
-                        onUpdateExperiment = mainViewModel::updateExperimentOutcome,
-                        onDeleteExperiment = mainViewModel::deleteExperiment,
-                        onAddClaimTrial = mainViewModel::addClaimTrial,
-                        onResolveClaimTrial = mainViewModel::resolveClaimTrial,
-                        onDeleteClaimTrial = mainViewModel::deleteClaimTrial,
                         onSaveResonanceBeacon = mainViewModel::saveResonanceBeaconProfile,
                         onProposeResonanceExchange = mainViewModel::proposeResonanceExchange,
                         onRespondToResonanceLink = mainViewModel::respondToResonanceLink,
@@ -319,13 +322,6 @@ private fun HumanDesignWorkspace(
                             selectedTabName = TopDestination.AI_CONSULTANT.name
                             aiViewModel.requestCustomExchangeCoachPlan(match)
                         },
-                        r16Store = mainViewModel.r16Store,
-                        onSelectChart = mainViewModel::selectChart,
-                        onShowMessage = mainViewModel::showMessage,
-                    )
-
-                    TopDestination.CYCLES_SYNASTRY -> CyclesAndSynastryScreen(
-                        state = atlasState,
                         onUpdateTransitInstant = mainViewModel::updateTransitInstant,
                         onSelectTransitFrame = mainViewModel::selectTransitFrame,
                         onUpdateProgressionInstant = mainViewModel::updateProgressionInstant,
@@ -333,9 +329,22 @@ private fun HumanDesignWorkspace(
                         onUpdateReturnsYear = mainViewModel::updateReturnsYear,
                         onSelectPartnerSavedChart = mainViewModel::selectPartnerSavedChart,
                         onApplyCustomPartner = mainViewModel::applyCustomPartnerInput,
-                        onInspectGate = { gateNum -> mainViewModel.openInspector(com.example.ui.viewmodel.InspectorTarget.RawGate(gateNum)) },
-                        onDismissInspector = { mainViewModel.openInspector(null) },
-                        onSaveMechanicNote = mainViewModel::saveMechanicNote,
+                        r16Store = mainViewModel.r16Store,
+                        onSelectChart = mainViewModel::selectChart,
+                        onShowMessage = mainViewModel::showMessage,
+                    )
+
+                    TopDestination.SCIENCE -> ScienceLabScreen(
+                        state = atlasState,
+                        onAddExperiment = mainViewModel::addExperiment,
+                        onUpdateExperiment = mainViewModel::updateExperimentOutcome,
+                        onDeleteExperiment = mainViewModel::deleteExperiment,
+                        onAddClaimTrial = mainViewModel::addClaimTrial,
+                        onResolveClaimTrial = mainViewModel::resolveClaimTrial,
+                        onDeleteClaimTrial = mainViewModel::deleteClaimTrial,
+                        r16Store = mainViewModel.r16Store,
+                        onSelectChart = mainViewModel::selectChart,
+                        onShowMessage = mainViewModel::showMessage,
                     )
 
                     TopDestination.AI_CONSULTANT -> AiConsultantScreen(

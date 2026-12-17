@@ -402,4 +402,31 @@ class HumanDesignEngineTest {
         assertTrue(match.suggestedExchange.contains("New York"))
         assertTrue(com.example.engine.ResonanceEngine.lineThemeFor(4).contains("Opportunist"))
     }
+
+    @Test
+    fun boundarySafetyAcrossShortDatesPolarLatitudesAndExoticFrames() {
+        // Short / malformed date strings while editing in ChartEditorSheet must never crash
+        listOf("", "1", "198", "1988-", "1988-0", "1989-6", "bad-date").forEach { partial ->
+            assertFalse(BodyGraphAnalyzer.isChinaDstRisk(BirthInput("Partial", partial, "12:00", "Asia/Shanghai", 480)))
+        }
+        assertTrue(BodyGraphAnalyzer.isChinaDstRisk(BirthInput("China Summer", "1988-07-10", "12:00", "Asia/Shanghai", 480)))
+
+        // Malformed date/time in calculateChart should degrade safely without uncaught DateTimeParseException
+        val fallbackChart = BodyGraphAnalyzer.calculateChart(
+            BirthInput("Malformed", "not-a-date", "bad-time", "Invalid/Zone", 9999),
+            ctx,
+        )
+        assertEquals(13, fallbackChart.personalityActivations.size)
+
+        // Polar circle latitudes (-68..+75) & all house systems in all 4 frames must not throw
+        val polarInput = BirthInput("Reykjavik Arctic", "1990-06-15", "14:30", "Atlantic/Reykjavik", 0, latitudeDeg = 72.0, longitudeDeg = -21.9)
+        ZodiacFrame.entries.forEach { frame ->
+            val chart = BodyGraphAnalyzer.calculateChartInFrame(polarInput, frame, ctx)
+            assertEquals(13, chart.personalityActivations.size)
+            com.example.engine.HouseSystem.entries.forEach { hs ->
+                val wheel = com.example.engine.AstrologyEngine.buildWheelReport(chart, houseSystem = hs, context = ctx)
+                assertEquals(12, wheel.houseCuspsDeg.size)
+            }
+        }
+    }
 }

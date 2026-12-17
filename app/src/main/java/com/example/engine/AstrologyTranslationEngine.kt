@@ -299,7 +299,7 @@ object AstrologyTranslationEngine {
         val dTargetMap = targetChart.designActivations.associateBy { it.body }
 
         tropicalChart.personalityActivations.forEach { baseAct ->
-            val targetAct = pTargetMap.getValue(baseAct.body)
+            val targetAct = pTargetMap[baseAct.body] ?: baseAct
             entries += AstroTranslationEntry(
                 side = "Personality",
                 body = baseAct.body,
@@ -313,7 +313,7 @@ object AstrologyTranslationEngine {
             )
         }
         tropicalChart.designActivations.forEach { baseAct ->
-            val targetAct = dTargetMap.getValue(baseAct.body)
+            val targetAct = dTargetMap[baseAct.body] ?: baseAct
             entries += AstroTranslationEntry(
                 side = "Design",
                 body = baseAct.body,
@@ -337,21 +337,25 @@ object AstrologyTranslationEngine {
         appendLine("MULTI-FRAME PLACEMENTS (All Draconic/Sidereal anchored on Personality Sun epoch):")
         ZodiacFrame.entries.forEach { frame ->
             val c = frameCharts[frame] ?: return@forEach
-            val pSun = c.personalityActivations.first { it.body == PlanetBody.SUN }
-            val dSun = c.designActivations.first { it.body == PlanetBody.SUN }
-            val pMoon = c.personalityActivations.first { it.body == PlanetBody.MOON }
+            val pSun = c.personalityActivations.firstOrNull { it.body == PlanetBody.SUN } ?: return@forEach
+            val dSun = c.designActivations.firstOrNull { it.body == PlanetBody.SUN } ?: pSun
+            val pMoon = c.personalityActivations.firstOrNull { it.body == PlanetBody.MOON } ?: pSun
             appendLine("• [${frame.label} — ${frame.roleTitle}]: Type=${c.type.name}, Auth=${c.authority.name}, Profile=${c.profile.code}, Channels=${c.definedChannels.joinToString { it.id }.ifEmpty { "None" }}")
             appendLine("  P-Sun=${EphemerisEngine.formatZodiacCompact(pSun.lonDeg)} -> Gate ${pSun.gateLine} (Bin ${booleanInfoForGate(pSun.gate).binaryBottomToTop}) | D-Sun=${EphemerisEngine.formatZodiacCompact(dSun.lonDeg)} -> Gate ${dSun.gateLine} | P-Moon=${EphemerisEngine.formatZodiacCompact(pMoon.lonDeg)} -> Gate ${pMoon.gateLine}")
         }
         progression?.let { prog ->
-            val prPSun = prog.progressedChart.personalityActivations.first { it.body == PlanetBody.SUN }
-            appendLine("• [Secondary Progression (${prog.zodiacFrame.label}, ${"%.2f".format(prog.yearsElapsed)}y)]: Merged Type=${prog.mergedType.displayName}, Auth=${prog.mergedAuthority.displayName}, Progressed P-Sun=${EphemerisEngine.formatZodiacCompact(prPSun.lonDeg)} -> Gate ${prPSun.gateLine}")
+            val prPSun = prog.progressedChart.personalityActivations.firstOrNull { it.body == PlanetBody.SUN }
+            if (prPSun != null) {
+                appendLine("• [Secondary Progression (${prog.zodiacFrame.label}, ${"%.2f".format(prog.yearsElapsed)}y)]: Merged Type=${prog.mergedType.displayName}, Auth=${prog.mergedAuthority.displayName}, Progressed P-Sun=${EphemerisEngine.formatZodiacCompact(prPSun.lonDeg)} -> Gate ${prPSun.gateLine}")
+            }
         }
         val drMean = frameCharts[ZodiacFrame.DRACONIC_MEAN]
-        if (drMean != null) {
+        val tropSun = trop.personalityActivations.firstOrNull { it.body == PlanetBody.SUN }
+        val drSun = drMean?.personalityActivations?.firstOrNull { it.body == PlanetBody.SUN }
+        if (tropSun != null && drSun != null) {
             val sunDelta = compareGatesBoolean(
-                trop.personalityActivations.first { it.body == PlanetBody.SUN }.gate,
-                drMean.personalityActivations.first { it.body == PlanetBody.SUN }.gate,
+                tropSun.gate,
+                drSun.gate,
                 ZodiacFrame.DRACONIC_MEAN,
             )
             appendLine("• [Boolean Delta Trop->Drac.Mean P-Sun]: ${sunDelta.baseBinary} -> ${sunDelta.targetBinary} (XOR ${sunDelta.xorMask}, Hamming ${sunDelta.hammingDistance}/6)")

@@ -45,6 +45,7 @@ import com.example.firebase.UiState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -170,6 +171,7 @@ class MainViewModel(
     private val activeChartIdFlow = MutableStateFlow<String?>(null)
     private var seededDefaultForAccount = false
     private val savedBeaconBaseCache = mutableMapOf<String, ResonanceBeacon>()
+    private var recomputeJob: Job? = null
 
     init {
         observeUserCharts()
@@ -180,13 +182,25 @@ class MainViewModel(
 
     private fun observeResonance16AndStudyDocs() {
         viewModelScope.launch {
-            r16Store.stateFlow.collectLatest { snap ->
-                _uiState.update { it.copy(r16State = snap) }
+            try {
+                r16Store.stateFlow.collectLatest { snap ->
+                    _uiState.update { it.copy(r16State = snap) }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update { it.copy(snackbarMessage = e.localizedMessage) }
             }
         }
         viewModelScope.launch {
-            studyLibrary.docsFlow.collectLatest { docs ->
-                _uiState.update { it.copy(studyDocs = docs) }
+            try {
+                studyLibrary.docsFlow.collectLatest { docs ->
+                    _uiState.update { it.copy(studyDocs = docs) }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update { it.copy(snackbarMessage = e.localizedMessage) }
             }
         }
     }
@@ -263,6 +277,10 @@ class MainViewModel(
                 .flatMapLatest { chartId ->
                     if (chartId.isNullOrBlank()) flowOf(emptyList())
                     else studyLibrary.observeClaims(chartId)
+                }
+                .catch { e ->
+                    if (e is CancellationException) throw e
+                    _uiState.update { it.copy(snackbarMessage = e.localizedMessage) }
                 }
                 .collectLatest { claims ->
                     val summary = StudyLibraryStore.computeCalibration(claims)
@@ -364,20 +382,28 @@ class MainViewModel(
                         Triple(selfBeacon, combined, cloudBeacons.size)
                     }
                 }
-            }.collectLatest { (selfBeacon, matches, cloudCount) ->
-                _uiState.update {
-                    it.copy(
-                        selfResonanceBeacon = selfBeacon,
-                        resonanceMatches = matches,
-                        cloudBeaconsCount = cloudCount,
-                        isSignedInUser = false,
-                    )
-                }
             }
+                .catch { e ->
+                    if (e is CancellationException) throw e
+                    _uiState.update { it.copy(snackbarMessage = e.localizedMessage ?: "Resonance scoring error.") }
+                }
+                .collectLatest { (selfBeacon, matches, cloudCount) ->
+                    _uiState.update {
+                        it.copy(
+                            selfResonanceBeacon = selfBeacon,
+                            resonanceMatches = matches,
+                            cloudBeaconsCount = cloudCount,
+                            isSignedInUser = false,
+                        )
+                    }
+                }
         }
 
         viewModelScope.launch {
             resonanceRepository.observeMyResonanceLinks(userId)
+                .catch { e ->
+                    if (e is CancellationException) throw e
+                }
                 .collectLatest { links ->
                     _uiState.update { it.copy(myResonanceLinks = links) }
                 }
@@ -398,8 +424,9 @@ class MainViewModel(
     )
 
     private fun recomputeAllForChart(saved: SavedChart, allCharts: List<SavedChart>) {
-        viewModelScope.launch {
-            _uiState.update { it.copy(isCalculatingChart = true, chartCalculationError = null) }
+        recomputeJob?.cancel()
+        recomputeJob = viewModelScope.launch {
+            _uiState.update { it.copy(isCalculatingChart = _uiState.value.calculatedChart == null, chartCalculationError = null) }
             try {
                 val transitTime = _uiState.value.transitInstant
                 val tFrame = _uiState.value.transitFrame
@@ -411,13 +438,34 @@ class MainViewModel(
                 val otherSaved = allCharts.firstOrNull { it.id == _uiState.value.partnerChartId && it.id != saved.id }
                     ?: allCharts.firstOrNull { it.id != saved.id }
 
-                val computed = withContext(Dispatchers.Default) {
-                    val input = saved.toBirthInput()
-                    val frameMap = ZodiacFrame.entries.associateWith { frame ->
-                        BodyGraphAnalyzer.calculateChartInFrame(input, frame, appContext)
+                val input = saved.toBirthInput()
+
+                // Phase 1: Fast primary Tropical chart + sensitivity so BodyGraph appears immediately
+                val (tropicalChart, sensitivity) = withContext(Dispatchers.Default) {
+                    val trop = BodyGraphAnalyzer.calculateChartInFrame(input, ZodiacFrame.TROPICAL, appContext)
+                    val sens = SensitivityAnalyzer.analyzeSensitivity(trop, appContext)
+                    trop to sens
+                }
+                _uiState.update {
+                    it.copy(
+                        isCalculatingChart = false,
+                        calculatedChart = tropicalChart,
+                        allFrameCharts = mapOf(ZodiacFrame.TROPICAL to tropicalChart),
+                        sensitivityReport = sensitivity,
+                    )
+                }
+
+                // Phase 2: Secondary coordinate frames
+                val frameMap = withContext(Dispatchers.Default) {
+                    ZodiacFrame.entries.associateWith { frame ->
+                        if (frame == ZodiacFrame.TROPICAL) tropicalChart
+                        else BodyGraphAnalyzer.calculateChartInFrame(input, frame, appContext)
                     }
-                    val tropicalChart = frameMap.getValue(ZodiacFrame.TROPICAL)
-                    val sensitivity = SensitivityAnalyzer.analyzeSensitivity(tropicalChart, appContext)
+                }
+                _uiState.update { it.copy(allFrameCharts = frameMap) }
+
+                // Phase 3: Transit, progression, multi-decade life returns, and composite
+                val secondary = withContext(Dispatchers.Default) {
                     val transit = CyclesCalculator.calculateTransitOverlay(
                         frameMap.getValue(tFrame),
                         transitTime,
@@ -438,20 +486,16 @@ class MainViewModel(
                     }
                     val partnerChart = BodyGraphAnalyzer.calculateChart(partnerInput, appContext)
                     val composite = CompositeAnalyzer.analyzeComposite(tropicalChart, partnerChart, appContext)
-                    AllComputed(tropicalChart, frameMap, sensitivity, transit, progression, returns, composite, otherSaved?.id)
+                    Triple(transit, progression, returns to composite)
                 }
 
                 _uiState.update {
                     it.copy(
-                        isCalculatingChart = false,
-                        calculatedChart = computed.chart,
-                        allFrameCharts = computed.frameMap,
-                        sensitivityReport = computed.sensitivity,
-                        transitOverlay = computed.transit,
-                        secondaryProgression = computed.progression,
-                        lifeReturns = computed.returns,
-                        compositeResult = computed.composite,
-                        partnerChartId = computed.partnerId ?: it.partnerChartId,
+                        transitOverlay = secondary.first,
+                        secondaryProgression = secondary.second,
+                        lifeReturns = secondary.third.first,
+                        compositeResult = secondary.third.second,
+                        partnerChartId = otherSaved?.id ?: it.partnerChartId,
                     )
                 }
             } catch (e: CancellationException) {
@@ -466,17 +510,6 @@ class MainViewModel(
             }
         }
     }
-
-    private data class AllComputed(
-        val chart: CalculatedChart,
-        val frameMap: Map<ZodiacFrame, CalculatedChart>,
-        val sensitivity: SensitivityReport,
-        val transit: TransitOverlayResult,
-        val progression: SecondaryProgressionResult,
-        val returns: LifeReturnsResult,
-        val composite: CompositeChartResult,
-        val partnerId: String?,
-    )
 
     fun selectChart(chartId: String) {
         val charts = (_uiState.value.chartsState as? UiState.Success)?.data.orEmpty()
@@ -584,10 +617,16 @@ class MainViewModel(
         val baseChart = _uiState.value.allFrameCharts[frame] ?: _uiState.value.calculatedChart ?: return
         _uiState.update { it.copy(transitInstant = instant, transitFrame = frame) }
         viewModelScope.launch {
-            val transit = withContext(Dispatchers.Default) {
-                CyclesCalculator.calculateTransitOverlay(baseChart, instant, appContext, frame)
+            try {
+                val transit = withContext(Dispatchers.Default) {
+                    CyclesCalculator.calculateTransitOverlay(baseChart, instant, appContext, frame)
+                }
+                _uiState.update { it.copy(transitOverlay = transit) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update { it.copy(snackbarMessage = e.localizedMessage ?: "Transit calculation error.") }
             }
-            _uiState.update { it.copy(transitOverlay = transit) }
         }
     }
 
@@ -603,10 +642,16 @@ class MainViewModel(
         val baseChart = _uiState.value.allFrameCharts[frame] ?: _uiState.value.calculatedChart ?: return
         _uiState.update { it.copy(progressionInstant = instant, progressionFrame = frame) }
         viewModelScope.launch {
-            val prog = withContext(Dispatchers.Default) {
-                CyclesCalculator.calculateSecondaryProgression(baseChart, instant, frame, appContext)
+            try {
+                val prog = withContext(Dispatchers.Default) {
+                    CyclesCalculator.calculateSecondaryProgression(baseChart, instant, frame, appContext)
+                }
+                _uiState.update { it.copy(secondaryProgression = prog) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update { it.copy(snackbarMessage = e.localizedMessage ?: "Progression calculation error.") }
             }
-            _uiState.update { it.copy(secondaryProgression = prog) }
         }
     }
 
@@ -615,10 +660,16 @@ class MainViewModel(
         val clamped = year.coerceIn(1900, 2100)
         _uiState.update { it.copy(returnsReferenceYear = clamped) }
         viewModelScope.launch {
-            val returns = withContext(Dispatchers.Default) {
-                CyclesCalculator.calculateLifeReturns(chart, clamped, appContext)
+            try {
+                val returns = withContext(Dispatchers.Default) {
+                    CyclesCalculator.calculateLifeReturns(chart, clamped, appContext)
+                }
+                _uiState.update { it.copy(lifeReturns = returns) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update { it.copy(snackbarMessage = e.localizedMessage ?: "Returns calculation error.") }
             }
-            _uiState.update { it.copy(lifeReturns = returns) }
         }
     }
 
@@ -628,11 +679,17 @@ class MainViewModel(
         val primary = _uiState.value.calculatedChart ?: return
         _uiState.update { it.copy(partnerChartId = chartId, useCustomPartner = false) }
         viewModelScope.launch {
-            val composite = withContext(Dispatchers.Default) {
-                val pChart = BodyGraphAnalyzer.calculateChart(partner.toBirthInput(), appContext)
-                CompositeAnalyzer.analyzeComposite(primary, pChart, appContext)
+            try {
+                val composite = withContext(Dispatchers.Default) {
+                    val pChart = BodyGraphAnalyzer.calculateChart(partner.toBirthInput(), appContext)
+                    CompositeAnalyzer.analyzeComposite(primary, pChart, appContext)
+                }
+                _uiState.update { it.copy(compositeResult = composite) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update { it.copy(snackbarMessage = e.localizedMessage ?: "Synastry calculation error.") }
             }
-            _uiState.update { it.copy(compositeResult = composite) }
         }
     }
 
@@ -640,11 +697,17 @@ class MainViewModel(
         val primary = _uiState.value.calculatedChart ?: return
         _uiState.update { it.copy(customPartnerInput = input, useCustomPartner = true) }
         viewModelScope.launch {
-            val composite = withContext(Dispatchers.Default) {
-                val pChart = BodyGraphAnalyzer.calculateChart(input, appContext)
-                CompositeAnalyzer.analyzeComposite(primary, pChart, appContext)
+            try {
+                val composite = withContext(Dispatchers.Default) {
+                    val pChart = BodyGraphAnalyzer.calculateChart(input, appContext)
+                    CompositeAnalyzer.analyzeComposite(primary, pChart, appContext)
+                }
+                _uiState.update { it.copy(compositeResult = composite) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update { it.copy(snackbarMessage = e.localizedMessage ?: "Synastry calculation error.") }
             }
-            _uiState.update { it.copy(compositeResult = composite) }
         }
     }
 

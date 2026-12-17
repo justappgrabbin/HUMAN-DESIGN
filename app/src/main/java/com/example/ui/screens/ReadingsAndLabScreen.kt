@@ -21,9 +21,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CheckCircle
@@ -31,15 +31,16 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.LocationOn
+import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -62,6 +63,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.engine.CalculatedChart
 import com.example.engine.HdAssetLoader
+import com.example.engine.HdConstantsBundle
 import com.example.engine.ReadingContentEngine
 import com.example.engine.ResonanceMatchResult
 import com.example.engine.SensitivityReport
@@ -71,17 +73,18 @@ import com.example.firebase.ExperimentVerdict
 import com.example.firebase.LabFrameCategory
 import com.example.firebase.Resonance16Store
 import com.example.firebase.ResonanceBeacon
-import com.example.firebase.ResonanceLink
 import com.example.firebase.ResonanceLinkStatus
 import com.example.firebase.SelfExperimentEntry
 import com.example.firebase.StudyLibraryStore
 import com.example.firebase.UiState
+import com.example.ui.components.DropdownOption
+import com.example.ui.components.GroupedDropdownSelector
 import com.example.ui.viewmodel.AtlasUiState
 import com.example.ui.viewmodel.DeepMapKind
 import com.example.ui.viewmodel.QuestionLensKind
 import com.example.ui.viewmodel.TopicFocusKind
 
-private enum class ReadingsSubTab(val label: String) {
+enum class ReadingsSubTab(val label: String) {
     DEEP_MAPS("Deep Maps"),
     LENSES("Lenses & Audit"),
     BODY_CAREER("Body & Career"),
@@ -118,6 +121,8 @@ fun ReadingsAndLabScreen(
     r16Store: Resonance16Store? = null,
     onSelectChart: (String) -> Unit = {},
     onShowMessage: (String) -> Unit = {},
+    forcedSubTab: ReadingsSubTab? = null,
+    showHeaderAndSubTabs: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -130,9 +135,10 @@ fun ReadingsAndLabScreen(
         return
     }
 
-    var subTab by remember { mutableStateOf(ReadingsSubTab.DEEP_MAPS) }
-    BackHandler(enabled = subTab != ReadingsSubTab.DEEP_MAPS) {
-        subTab = ReadingsSubTab.DEEP_MAPS
+    var internalSubTab by remember { mutableStateOf(forcedSubTab ?: ReadingsSubTab.DEEP_MAPS) }
+    val subTab = forcedSubTab ?: internalSubTab
+    BackHandler(enabled = forcedSubTab == null && subTab != ReadingsSubTab.DEEP_MAPS) {
+        internalSubTab = ReadingsSubTab.DEEP_MAPS
     }
     var showAddExperimentDialog by remember { mutableStateOf(false) }
     var editingExperiment by remember { mutableStateOf<SelfExperimentEntry?>(null) }
@@ -140,7 +146,7 @@ fun ReadingsAndLabScreen(
     var resolvingClaim by remember { mutableStateOf<ClaimTrial?>(null) }
     var showEditBeaconDialog by remember { mutableStateOf(false) }
     var proposingMatch by remember { mutableStateOf<ResonanceMatchResult?>(null) }
-    var resonanceFilter by remember { mutableIntStateOf(0) } // 0 = All, 1 = Saved Circle, 2 = Cloud Peers
+    var resonanceFilter by remember { mutableIntStateOf(0) } // 0 = All, 1 = High Synergy, 2 = EM Bridges
 
     val bodyCareerReport = remember(chart, constants) {
         ReadingContentEngine.buildBodyAndCareerReport(chart, constants)
@@ -158,49 +164,43 @@ fun ReadingsAndLabScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            // Sub-navigation scrollable chips + Share Reading Booklet action
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "Readings, Lab & Resonance",
-                            style = MaterialTheme.typography.headlineSmall,
-                        )
-                        OutlinedButton(
-                            onClick = {
-                                val md = ReadingContentEngine.exportReadingBookletMarkdown(
-                                    chart = chart,
-                                    sensitivity = state.sensitivityReport,
-                                    constants = constants,
-                                )
-                                val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                                    type = "text/plain"
-                                    putExtra(Intent.EXTRA_SUBJECT, "Human Design Reading — ${chart.input.name}")
-                                    putExtra(Intent.EXTRA_TEXT, md)
-                                }
-                                context.startActivity(Intent.createChooser(sendIntent, "Export Reading Booklet"))
-                            },
-                            modifier = Modifier.height(48.dp).testTag("export_booklet_button"),
+            if (showHeaderAndSubTabs) {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.size(6.dp))
-                            Text("Booklet")
-                        }
-                    }
-
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(ReadingsSubTab.entries) { tab ->
-                            FilterChip(
-                                selected = subTab == tab,
-                                onClick = { subTab = tab },
-                                label = { Text(tab.label, maxLines = 1) },
-                                modifier = Modifier.testTag("readings_subtab_${tab.name.lowercase()}"),
+                            Text(
+                                text = "Readings, Lab & Resonance",
+                                style = MaterialTheme.typography.headlineSmall,
+                            )
+                            ShareReadingBookletButton(
+                                chart = chart,
+                                sensitivity = state.sensitivityReport,
+                                constants = constants,
+                                onShowMessage = onShowMessage,
                             )
                         }
+
+                        GroupedDropdownSelector(
+                            categoryLabel = "Readings & Lab Section",
+                            selectedValue = subTab,
+                            options = remember {
+                                listOf(
+                                    DropdownOption(ReadingsSubTab.DEEP_MAPS, ReadingsSubTab.DEEP_MAPS.label, "Body, Talent, Wealth, Relationship & Mission", "Readings", "readings_subtab_deep_maps"),
+                                    DropdownOption(ReadingsSubTab.LENSES, ReadingsSubTab.LENSES.label, "3-Layer Audit, 4 Lenses & 12 Topic Focuses", "Readings", "readings_subtab_lenses"),
+                                    DropdownOption(ReadingsSubTab.BODY_CAREER, ReadingsSubTab.BODY_CAREER.label, "Work Rhythm, Environment & 9-Center Map", "Readings", "readings_subtab_body_career"),
+                                    DropdownOption(ReadingsSubTab.LAB, ReadingsSubTab.LAB.label, "Falsifiable Claims & 14-Day Somatic Experiment", "Science & Lab", "readings_subtab_lab"),
+                                    DropdownOption(ReadingsSubTab.RESONANCE, ReadingsSubTab.RESONANCE.label, "Beacon & Saved Circle Pairing Directory", "Network", "readings_subtab_resonance"),
+                                    DropdownOption(ReadingsSubTab.WORKBENCH_16, ReadingsSubTab.WORKBENCH_16.label, "28.5-Day Trackers, Matter Lab & AutoMind 1.6", "Science & Lab", "readings_subtab_workbench_16"),
+                                )
+                            },
+                            onSelect = { internalSubTab = it },
+                            anchorTestTag = "readings_subtab_dropdown",
+                            leadingIcon = Icons.AutoMirrored.Outlined.MenuBook,
+                        )
                     }
                 }
             }
@@ -227,16 +227,23 @@ fun ReadingsAndLabScreen(
 
                 ReadingsSubTab.DEEP_MAPS -> {
                     item {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(DeepMapKind.entries) { kind ->
-                                FilterChip(
-                                    selected = state.selectedMapKind == kind,
-                                    onClick = { onSelectMapKind(kind) },
-                                    label = { Text(kind.title) },
-                                    modifier = Modifier.testTag("deep_map_chip_${kind.wireKey}"),
-                                )
-                            }
-                        }
+                        GroupedDropdownSelector(
+                            categoryLabel = "Deep Life Map",
+                            selectedValue = state.selectedMapKind,
+                            options = remember {
+                                DeepMapKind.entries.map { kind ->
+                                    DropdownOption(
+                                        value = kind,
+                                        label = kind.title,
+                                        subtitle = kind.subtitle,
+                                        testTag = "deep_map_chip_${kind.wireKey}",
+                                    )
+                                }
+                            },
+                            onSelect = onSelectMapKind,
+                            anchorTestTag = "deep_map_dropdown",
+                            leadingIcon = Icons.AutoMirrored.Outlined.MenuBook,
+                        )
                     }
 
                     val mapPkg = ReadingContentEngine.buildDeepMap(state.selectedMapKind, chart, constants)
@@ -320,16 +327,24 @@ fun ReadingsAndLabScreen(
                     item {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("4 Structured Question Lenses", style = MaterialTheme.typography.titleLarge)
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                items(QuestionLensKind.entries) { lens ->
-                                    FilterChip(
-                                        selected = state.selectedQuestionLens == lens,
-                                        onClick = { onSelectQuestionLens(lens) },
-                                        label = { Text(lens.title) },
-                                        modifier = Modifier.testTag("question_lens_${lens.name.lowercase()}"),
-                                    )
-                                }
-                            }
+                            GroupedDropdownSelector(
+                                categoryLabel = "Structured Question Lens",
+                                selectedValue = state.selectedQuestionLens,
+                                options = remember {
+                                    QuestionLensKind.entries.map { lens ->
+                                        DropdownOption(
+                                            value = lens,
+                                            label = lens.title,
+                                            subtitle = lens.subtitle,
+                                            testTag = "question_lens_${lens.name.lowercase()}",
+                                        )
+                                    }
+                                },
+                                onSelect = onSelectQuestionLens,
+                                anchorTestTag = "question_lens_dropdown",
+                                leadingIcon = Icons.Outlined.Psychology,
+                                compact = true,
+                            )
                             val lensReading = ReadingContentEngine.buildQuestionLens(state.selectedQuestionLens, chart)
                             Card(
                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -354,19 +369,38 @@ fun ReadingsAndLabScreen(
                     item {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("12-Topic Focus Matrix", style = MaterialTheme.typography.titleLarge)
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                TopicFocusKind.entries.forEach { topic ->
-                                    FilterChip(
-                                        selected = state.selectedTopicFocus == topic,
-                                        onClick = { onSelectTopicFocus(topic) },
-                                        label = { Text(topic.title) },
-                                        modifier = Modifier.testTag("topic_chip_${topic.name.lowercase()}"),
-                                    )
-                                }
-                            }
+                            GroupedDropdownSelector(
+                                categoryLabel = "Topic Focus Domain (12 Topics)",
+                                selectedValue = state.selectedTopicFocus,
+                                options = remember {
+                                    TopicFocusKind.entries.map { topic ->
+                                        val cat = when (topic) {
+                                            TopicFocusKind.OVERVIEW,
+                                            TopicFocusKind.GROWTH,
+                                            TopicFocusKind.IDENTITY,
+                                            TopicFocusKind.SPIRIT -> "Self & Purpose"
+                                            TopicFocusKind.CAREER,
+                                            TopicFocusKind.RELATIONSHIP,
+                                            TopicFocusKind.TALENT,
+                                            TopicFocusKind.VOICE -> "Craft & Relating"
+                                            TopicFocusKind.DECISION,
+                                            TopicFocusKind.EMOTION,
+                                            TopicFocusKind.INTUITION,
+                                            TopicFocusKind.DRIVE -> "Body & Decision"
+                                        }
+                                        DropdownOption(
+                                            value = topic,
+                                            label = topic.title,
+                                            category = cat,
+                                            testTag = "topic_chip_${topic.name.lowercase()}",
+                                        )
+                                    }
+                                },
+                                onSelect = onSelectTopicFocus,
+                                anchorTestTag = "topic_focus_dropdown",
+                                leadingIcon = Icons.Outlined.AutoAwesome,
+                                compact = true,
+                            )
                             val (topicTitle, bullets) = ReadingContentEngine.buildTopicLensSummary(state.selectedTopicFocus, chart, constants)
                             Card(
                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -492,7 +526,11 @@ fun ReadingsAndLabScreen(
                                                     putExtra(Intent.EXTRA_SUBJECT, "Science Lab Dataset — ${chart.input.name}")
                                                     putExtra(Intent.EXTRA_TEXT, report)
                                                 }
-                                                context.startActivity(Intent.createChooser(sendIntent, "Export Science Lab Findings"))
+                                                runCatching {
+                                                    context.startActivity(Intent.createChooser(sendIntent, "Export Science Lab Findings"))
+                                                }.onFailure { err ->
+                                                    onShowMessage(err.localizedMessage ?: "No app available to share.")
+                                                }
                                             },
                                             modifier = Modifier.height(48.dp),
                                         ) {
@@ -636,8 +674,8 @@ fun ReadingsAndLabScreen(
                 ReadingsSubTab.RESONANCE -> {
                     val selfBeacon = state.selfResonanceBeacon
                     val filteredMatches = when (resonanceFilter) {
-                        1 -> state.resonanceMatches.filter { it.isLocalCircle }
-                        2 -> state.resonanceMatches.filter { !it.isLocalCircle }
+                        1 -> state.resonanceMatches.filter { it.totalScore >= 70 }
+                        2 -> state.resonanceMatches.filter { it.electromagneticChannels.isNotEmpty() }
                         else -> state.resonanceMatches
                     }
 
@@ -728,14 +766,12 @@ fun ReadingsAndLabScreen(
                                         Spacer(modifier = Modifier.size(6.dp))
                                         Text("Edit Beacon & Location")
                                     }
-                                    if (!state.isSignedInUser) {
-                                        Text(
-                                            text = "Local Mode: Saved Circle charts score immediately below. Cloud peer discovery requires Firebase setup.",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            modifier = Modifier.align(Alignment.CenterVertically),
-                                        )
-                                    }
+                                    Text(
+                                        text = "Saved Circle scoring runs locally across all saved charts on your device.",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.align(Alignment.CenterVertically),
+                                    )
                                 }
                             }
                         }
@@ -743,7 +779,7 @@ fun ReadingsAndLabScreen(
 
                     if (state.myResonanceLinks.isNotEmpty()) {
                         item {
-                            Text("Active Cloud Exchange Links (${state.myResonanceLinks.size})", style = MaterialTheme.typography.titleMedium)
+                            Text("Active Exchange Proposals (${state.myResonanceLinks.size})", style = MaterialTheme.typography.titleMedium)
                         }
                         items(state.myResonanceLinks, key = { "link_${it.id}" }) { link ->
                             val status = ResonanceLinkStatus.fromWire(link.status)
@@ -815,20 +851,21 @@ fun ReadingsAndLabScreen(
                                 text = "Resonance Directory (${filteredMatches.size} ranked)",
                                 style = MaterialTheme.typography.titleLarge,
                             )
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                listOf(
-                                    0 to "All (${state.resonanceMatches.size})",
-                                    1 to "Saved Circle (${state.resonanceMatches.count { it.isLocalCircle }})",
-                                    2 to "Cloud Peers (${state.resonanceMatches.count { !it.isLocalCircle }})",
-                                ).forEach { (idx, label) ->
-                                    FilterChip(
-                                        selected = resonanceFilter == idx,
-                                        onClick = { resonanceFilter = idx },
-                                        label = { Text(label) },
-                                        modifier = Modifier.testTag("resonance_filter_$idx"),
+                            GroupedDropdownSelector(
+                                categoryLabel = "Filter Resonance Matches",
+                                selectedValue = resonanceFilter,
+                                options = remember(state.resonanceMatches) {
+                                    listOf(
+                                        DropdownOption(0, "All Matches (${state.resonanceMatches.size})", "Show every ranked saved circle chart", testTag = "resonance_filter_0"),
+                                        DropdownOption(1, "High Synergy ≥ 70% (${state.resonanceMatches.count { it.totalScore >= 70 }})", "Strongest multi-frame & mechanics alignment", testTag = "resonance_filter_1"),
+                                        DropdownOption(2, "EM Bridges (${state.resonanceMatches.count { it.electromagneticChannels.isNotEmpty() }})", "Charts forming new electromagnetic channels", testTag = "resonance_filter_2"),
                                     )
-                                }
-                            }
+                                },
+                                onSelect = { resonanceFilter = it },
+                                anchorTestTag = "resonance_filter_dropdown",
+                                leadingIcon = Icons.Outlined.FilterList,
+                                compact = true,
+                            )
                         }
                     }
 
@@ -842,10 +879,10 @@ fun ReadingsAndLabScreen(
                                     .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.medium),
                             ) {
                                 Text(
-                                    text = if (resonanceFilter == 2 && !state.isSignedInUser) {
-                                        "Live Cloud Network peer discovery requires Firebase setup. Add saved charts in BodyGraph to compute Saved Circle resonance locally."
-                                    } else {
+                                    text = if (state.resonanceMatches.isEmpty()) {
                                         "Add another person's birth chart in BodyGraph to compute immediate Saved Circle resonance here."
+                                    } else {
+                                        "No Saved Circle charts match this filter yet."
                                     },
                                     style = MaterialTheme.typography.bodyMedium,
                                     modifier = Modifier.padding(16.dp),
@@ -973,7 +1010,11 @@ fun ReadingsAndLabScreen(
                                                         putExtra(Intent.EXTRA_SUBJECT, "Resonance Exchange Plan — ${cand.displayName}")
                                                         putExtra(Intent.EXTRA_TEXT, shareBody)
                                                     }
-                                                    context.startActivity(Intent.createChooser(sendIntent, "Share Energetic Exchange"))
+                                                    runCatching {
+                                                        context.startActivity(Intent.createChooser(sendIntent, "Share Energetic Exchange"))
+                                                    }.onFailure { err ->
+                                                        onShowMessage(err.localizedMessage ?: "No app available to share.")
+                                                    }
                                                 },
                                                 modifier = Modifier.height(48.dp),
                                             ) {
@@ -1094,16 +1135,18 @@ private fun ClaimTrialDialog(
         title = { Text("New Falsifiable Science Lab Claim") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Frame / Hypothesis Source", style = MaterialTheme.typography.labelMedium)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    LabFrameCategory.entries.forEach { cat ->
-                        FilterChip(
-                            selected = category == cat,
-                            onClick = { category = cat },
-                            label = { Text(cat.label) },
-                        )
-                    }
-                }
+                GroupedDropdownSelector(
+                    categoryLabel = "Frame / Hypothesis Source",
+                    selectedValue = category,
+                    options = remember {
+                        LabFrameCategory.entries.map { cat ->
+                            DropdownOption(value = cat, label = cat.label)
+                        }
+                    },
+                    onSelect = { category = it },
+                    anchorTestTag = "claim_category_dropdown",
+                    compact = true,
+                )
                 OutlinedTextField(
                     value = statement,
                     onValueChange = { statement = it },
@@ -1161,15 +1204,18 @@ private fun ResolveClaimDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(claim.claimStatement, style = MaterialTheme.typography.titleSmall)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ClaimOutcomeStatus.entries.forEach { st ->
-                        FilterChip(
-                            selected = status == st,
-                            onClick = { status = st },
-                            label = { Text(st.label) },
-                        )
-                    }
-                }
+                GroupedDropdownSelector(
+                    categoryLabel = "Outcome Verdict",
+                    selectedValue = status,
+                    options = remember {
+                        ClaimOutcomeStatus.entries.map { st ->
+                            DropdownOption(value = st, label = st.label)
+                        }
+                    },
+                    onSelect = { status = it },
+                    anchorTestTag = "claim_status_dropdown",
+                    compact = true,
+                )
                 OutlinedTextField(
                     value = notes,
                     onValueChange = { notes = it },
@@ -1331,16 +1377,18 @@ private fun ExperimentDialog(
                     label = { Text("Observed Outcome (optional at start)") },
                     modifier = Modifier.fillMaxWidth().testTag("exp_outcome_input"),
                 )
-                Text("Verdict", style = MaterialTheme.typography.labelMedium)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ExperimentVerdict.entries.forEach { v ->
-                        FilterChip(
-                            selected = verdict == v,
-                            onClick = { verdict = v },
-                            label = { Text(v.displayLabel) },
-                        )
-                    }
-                }
+                GroupedDropdownSelector(
+                    categoryLabel = "Experiment Verdict",
+                    selectedValue = verdict,
+                    options = remember {
+                        ExperimentVerdict.entries.map { v ->
+                            DropdownOption(value = v, label = v.displayLabel)
+                        }
+                    },
+                    onSelect = { verdict = it },
+                    anchorTestTag = "exp_verdict_dropdown",
+                    compact = true,
+                )
                 if (errorMsg != null) {
                     Text(errorMsg.orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
                 }
@@ -1379,7 +1427,6 @@ private fun EditResonanceBeaconDialog(
     var energeticOffering by remember { mutableStateOf(initial.energeticOffering) }
     var seekingSupport by remember { mutableStateOf(initial.seekingSupport) }
     var openForExchange by remember { mutableStateOf(initial.openForExchange) }
-    var publishToCloud by remember { mutableStateOf(isSignedInUser) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1447,29 +1494,6 @@ private fun EditResonanceBeaconDialog(
                         Switch(checked = openForExchange, onCheckedChange = { openForExchange = it })
                     }
                 }
-                item {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Publish live to Cloud Network", style = MaterialTheme.typography.bodySmall)
-                            if (!isSignedInUser) {
-                                Text(
-                                    "Sign in with Google via top-right menu to enable Cloud discovery.",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                        Switch(
-                            checked = publishToCloud,
-                            onCheckedChange = { publishToCloud = it },
-                            enabled = isSignedInUser,
-                        )
-                    }
-                }
             }
         },
         confirmButton = {
@@ -1482,7 +1506,7 @@ private fun EditResonanceBeaconDialog(
                         energeticOffering,
                         seekingSupport,
                         openForExchange,
-                        publishToCloud && isSignedInUser,
+                        false,
                     )
                 },
                 modifier = Modifier.testTag("beacon_save_confirm"),
@@ -1537,3 +1561,39 @@ private fun ProposeResonanceDialog(
         },
     )
 }
+
+@Composable
+fun ShareReadingBookletButton(
+    chart: CalculatedChart,
+    sensitivity: SensitivityReport?,
+    constants: HdConstantsBundle,
+    onShowMessage: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    OutlinedButton(
+        onClick = {
+            val md = ReadingContentEngine.exportReadingBookletMarkdown(
+                chart = chart,
+                sensitivity = sensitivity,
+                constants = constants,
+            )
+            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, "Human Design Reading — ${chart.input.name}")
+                putExtra(Intent.EXTRA_TEXT, md)
+            }
+            runCatching {
+                context.startActivity(Intent.createChooser(sendIntent, "Export Reading Booklet"))
+            }.onFailure { err ->
+                onShowMessage(err.localizedMessage ?: "No app available to share.")
+            }
+        },
+        modifier = modifier.height(48.dp).testTag("export_booklet_button"),
+    ) {
+        Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+        Spacer(modifier = Modifier.size(6.dp))
+        Text("Booklet")
+    }
+}
+

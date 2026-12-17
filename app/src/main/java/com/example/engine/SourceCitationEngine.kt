@@ -100,6 +100,46 @@ object SourceCitationEngine {
             citationBasis = "Exact 24×24 puckered-sheet lattice with 13 icosahedral unit states & Langevin dynamics; deterministic BM25 retrieval over 338 papers & 150 techniques + Draft/Improve/HPO tree search; neutral A/B hypothesis protocols.",
             boundaryNote = "Physical lattice simulations, BM25 rankings, and cultivation prompts are structured exploration aids, never proof of metaphysical claims.",
         ),
+        SourceRecord(
+            id = "gk.golden_path",
+            domain = "Gene Keys & The Golden Path (11 Hologenetic Spheres)",
+            status = EpistemicStatus.INTERPRETIVE,
+            primaryAuthority = "Richard Rudd — Gene Keys & The Golden Path (Activation, Venus & Pearl Sequences)",
+            citationBasis = "Maps Personality/Design Sun, Earth, Moon, Venus, Mars, and Jupiter onto the 11 Spheres (Life's Work, Evolution, Radiance, Purpose, Attraction, IQ, EQ, SQ, Core/Vocation, Culture, Pearl) across Shadow, Gift, and Siddhi frequencies.",
+            boundaryNote = "Contemplative synthesis derived deterministically from exact planetary gate/line positions; supports all 4 zodiac frames.",
+        ),
+        SourceRecord(
+            id = "yijing.hexagrams",
+            domain = "YiJing (I Ching) 64 Hexagrams & Structural Geometry",
+            status = EpistemicStatus.SOURCE_ESTABLISHED,
+            primaryAuthority = "King Wen Sequence, Ba Gua (8 Trigrams) & Hu Gua / Cuo Gua / Zong Gua Transforms",
+            citationBasis = "Exact 6-bit Yin/Yang line vectors encoding Lower/Upper Trigrams, Wu Xing Five Elements, Nuclear (lines 2-4/3-5), Opposite (bitwise complement), and Inverted (line-reversed) hexagrams.",
+            boundaryNote = "Structural combinatorial identities invariant across astronomical frames.",
+        ),
+        SourceRecord(
+            id = "jyotish.vedastro",
+            domain = "Vedic Jyotish (D1 Kundli, Panchanga, Sarva Ashtakavarga & Ashtakoota Match)",
+            status = EpistemicStatus.SOURCE_ESTABLISHED,
+            primaryAuthority = "Brihat Parashara Hora Shastra & Chitra Paksha Lahiri Sidereal Tradition",
+            citationBasis = "Sidereal Lahiri longitudes converted into 12-Rashi D1 North-Indian house charts, 5-limb Panchanga (Vara, Tithi, Nakshatra, Yoga, Karana), Parasara 337-Bindu Sarva Ashtakavarga matrices, and 36-point Ashtakoota synastry.",
+            boundaryNote = "Vedic Sidereal Rashis differ systematically from Tropical zodiac signs by the Lahiri Ayanamsa (~23°–24°).",
+        ),
+        SourceRecord(
+            id = "eastern.taibu",
+            domain = "BaZi Four Pillars (八字), Wu Xing, Meihua Yishu & Xiao Liuren",
+            status = EpistemicStatus.SOURCE_ESTABLISHED,
+            primaryAuthority = "Classical Chinese Solar Term Calendar, Five Tigers/Rats Rules, Shao Yong Meihua Yishu & Xiao Liuren",
+            citationBasis = "Derives Year/Month pillars from solar longitude (315° LiChun & 12 Jie boundaries), exact Julian-day 60-JiaZi Day pillar, 2-hour Shichen Hour pillar, Ti/Yong trigram five-element verdicts, and 6-Palace modular counts.",
+            boundaryNote = "Traditional Eastern timing/contemplative instruments alongside symbolic Major Arcana archetypes.",
+        ),
+        SourceRecord(
+            id = "astro.horoscope",
+            domain = "Daily Transit Horoscope & Zodiac Synastry Compatibility",
+            status = EpistemicStatus.INTERPRETIVE,
+            primaryAuthority = "Deterministic VSOP87 Geocentric Transit Aspects & Classical Elemental/Modality Affinity",
+            citationBasis = "Evaluates live Sun/Moon/Mercury/Venus/Mars/Jupiter angular orbs against natal placements and synastry cross-aspects.",
+            boundaryNote = "Interpretive synthesis anchored to calculated VSOP87 positions rather than ungrounded generic templates.",
+        ),
     )
 
     fun recordsForDomainPrefix(prefix: String): List<SourceRecord> =

@@ -87,6 +87,7 @@ object CyclesAndEphemerisEngine {
         referenceYear: Int,
         referenceInstant: Instant = Instant.now(),
         context: Context? = null,
+        transitionDays: Int = 30,
     ): ExtendedCyclesReport {
         val natalMs = Instant.parse(natalChart.birthUtcIso).toEpochMilli()
         val refMs = referenceInstant.toEpochMilli()
@@ -192,11 +193,11 @@ object CyclesAndEphemerisEngine {
             )
         }
 
-        // 7. Interactive Ephemeris Transition Calendar (next 14 days for Sun, Moon, Mercury, Venus, Mars)
+        // 7. Interactive Ephemeris Transition Calendar
         val transitions = computeEphemerisTransitions(
             natalChart = natalChart,
             startMs = refMs,
-            days = 10,
+            days = transitionDays.coerceIn(7, 45),
             context = context,
         )
 

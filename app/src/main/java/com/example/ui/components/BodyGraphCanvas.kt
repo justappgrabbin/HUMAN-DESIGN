@@ -15,17 +15,20 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,7 +39,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -46,6 +48,7 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
@@ -53,6 +56,8 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.engine.ActivationOwner
@@ -110,11 +115,11 @@ fun RaveBodyGraphSection(
         val raw = HdAssetLoader.bodyGraphTemplate(context)
         val parser = PathParser()
         val parsedGatePaths = raw.gatePaths.mapValues { (_, d) ->
-            parser.parsePathString(d).toPath()
+            runCatching { parser.parsePathString(d).toPath() }.getOrElse { Path() }
         }
         val parsedCenterPaths = CenterId.entries.associateWith { cid ->
             val d = raw.centerPaths[cid.svgKey].orEmpty()
-            parser.parsePathString(d).toPath()
+            runCatching { parser.parsePathString(d).toPath() }.getOrElse { Path() }
         }
         val centerBounds = parsedCenterPaths.mapValues { (_, path) ->
             val rect = RectF()
@@ -125,7 +130,7 @@ fun RaveBodyGraphSection(
         ParsedBodyGraphGeometry(
             viewBoxWidth = raw.viewBoxWidth,
             viewBoxHeight = raw.viewBoxHeight,
-            gateSpanPath = parser.parsePathString(raw.gateSpanPath).toPath(),
+            gateSpanPath = runCatching { parser.parsePathString(raw.gateSpanPath).toPath() }.getOrElse { Path() },
             gatePaths = parsedGatePaths,
             centerPaths = parsedCenterPaths,
             centerBounds = centerBounds,
@@ -157,23 +162,32 @@ fun RaveBodyGraphSection(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        VariablesBanner(
-            variables = chart.variables,
-            onToggleSubstructure = { showSubstructure = !showSubstructure },
-            showSubstructure = showSubstructure,
-            onTapArrow = { code -> onSelectInspector(InspectorTarget.Variable(code)) },
+        GroupedDropdownSelector(
+            categoryLabel = "Circuit & Layer Filter",
+            selectedValue = layerFilter,
+            options = remember {
+                BodyGraphLayerFilter.entries.map { filter ->
+                    val group = when (filter) {
+                        BodyGraphLayerFilter.ALL,
+                        BodyGraphLayerFilter.PERSONALITY,
+                        BodyGraphLayerFilter.DESIGN -> "Definition Source"
+                        BodyGraphLayerFilter.INDIVIDUAL,
+                        BodyGraphLayerFilter.TRIBAL,
+                        BodyGraphLayerFilter.COLLECTIVE -> "Circuitry Group"
+                    }
+                    DropdownOption(
+                        value = filter,
+                        label = filter.label,
+                        category = group,
+                        testTag = "bg_layer_filter_${filter.name.lowercase()}",
+                    )
+                }
+            },
+            onSelect = { layerFilter = it },
+            anchorTestTag = "bg_layer_filter_dropdown",
+            leadingIcon = Icons.Outlined.FilterList,
+            compact = true,
         )
-
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            items(BodyGraphLayerFilter.entries) { filter ->
-                FilterChip(
-                    selected = layerFilter == filter,
-                    onClick = { layerFilter = filter },
-                    label = { Text(filter.label) },
-                    modifier = Modifier.testTag("bg_layer_filter_${filter.name.lowercase()}"),
-                )
-            }
-        }
 
         Card(
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -186,6 +200,13 @@ fun RaveBodyGraphSection(
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                VariablesCrownFrame(
+                    variables = chart.variables,
+                    showSubstructure = showSubstructure,
+                    onToggleSubstructure = { showSubstructure = !showSubstructure },
+                    onTapArrow = { code -> onSelectInspector(InspectorTarget.Variable(code)) },
+                )
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.Top,
@@ -200,7 +221,7 @@ fun RaveBodyGraphSection(
                         onTapActivation = { act ->
                             onSelectInspector(InspectorTarget.Activation("Design (Red)", act))
                         },
-                        modifier = Modifier.weight(0.24f),
+                        modifier = Modifier.weight(0.23f),
                     )
 
                     // Centerpiece: Authentic SVG Rave BodyGraph Canvas
@@ -212,7 +233,7 @@ fun RaveBodyGraphSection(
                         selectedInspector = selectedInspector,
                         onSelectInspector = onSelectInspector,
                         modifier = Modifier
-                            .weight(0.52f)
+                            .weight(0.54f)
                             .padding(horizontal = 2.dp),
                     )
 
@@ -226,7 +247,7 @@ fun RaveBodyGraphSection(
                         onTapActivation = { act ->
                             onSelectInspector(InspectorTarget.Activation("Personality (Black)", act))
                         },
-                        modifier = Modifier.weight(0.24f),
+                        modifier = Modifier.weight(0.23f),
                     )
                 }
 
@@ -283,56 +304,110 @@ private fun LegendChip(
 }
 
 @Composable
-private fun VariablesBanner(
+private fun VariablesCrownFrame(
     variables: HumanDesignVariables,
     showSubstructure: Boolean,
     onToggleSubstructure: () -> Unit,
     onTapArrow: (String) -> Unit,
 ) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-        shape = MaterialTheme.shapes.medium,
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.medium),
+            .clip(MaterialTheme.shapes.medium)
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f))
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.medium)
+            .padding(horizontal = 8.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+            // Traditional Left Crown: Unconscious Design (D top, E bottom)
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Text(
-                    text = "4 TRANSFORMATIONS · ${variables.code}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.SemiBold,
+                VariableArrowPill(
+                    shortCode = "D",
+                    glyph = variables.determination.direction.arrowGlyph(),
+                    subtitle = "Brain · C${variables.determination.color}.T${variables.determination.tone}",
+                    isDesign = true,
+                    onClick = { onTapArrow("D") },
+                    modifier = Modifier.fillMaxWidth(),
                 )
-                Text(
-                    text = if (showSubstructure) "Hide C·T·B" else "Show C·T·B",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier
-                        .clip(MaterialTheme.shapes.extraSmall)
-                        .clickable { onToggleSubstructure() }
-                        .padding(horizontal = 6.dp, vertical = 4.dp)
-                        .testTag("variables_banner_toggle"),
+                VariableArrowPill(
+                    shortCode = "E",
+                    glyph = variables.environment.direction.arrowGlyph(),
+                    subtitle = "Env · C${variables.environment.color}.T${variables.environment.tone}",
+                    isDesign = true,
+                    onClick = { onTapArrow("E") },
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+
+            // Central Crown Hub: 4-Arrow code + C·T·B toggle
+            Column(
+                modifier = Modifier.weight(0.95f),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                VariableArrowPill("D", variables.determination.direction.arrowGlyph(), "Digestion C${variables.determination.color}", isDesign = true, onClick = { onTapArrow("D") }, modifier = Modifier.weight(1f))
-                VariableArrowPill("E", variables.environment.direction.arrowGlyph(), "Env C${variables.environment.color}", isDesign = true, onClick = { onTapArrow("E") }, modifier = Modifier.weight(1f))
-                VariableArrowPill("P", variables.perspective.direction.arrowGlyph(), "View C${variables.perspective.color}", isDesign = false, onClick = { onTapArrow("P") }, modifier = Modifier.weight(1f))
-                VariableArrowPill("M", variables.motivation.direction.arrowGlyph(), "Motiv C${variables.motivation.color}", isDesign = false, onClick = { onTapArrow("M") }, modifier = Modifier.weight(1f))
+                Text(
+                    text = "VARIABLES",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = variables.code,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Bold,
+                )
+                Box(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .heightIn(min = 36.dp)
+                        .clip(MaterialTheme.shapes.small)
+                        .background(MaterialTheme.colorScheme.surface)
+                        .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f), MaterialTheme.shapes.small)
+                        .clickable { onToggleSubstructure() }
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                        .testTag("variables_banner_toggle"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = if (showSubstructure) "Hide C·T·B" else "Show C·T·B",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                    )
+                }
+            }
+
+            // Traditional Right Crown: Conscious Personality (P top, M bottom)
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                VariableArrowPill(
+                    shortCode = "P",
+                    glyph = variables.perspective.direction.arrowGlyph(),
+                    subtitle = "View · C${variables.perspective.color}.T${variables.perspective.tone}",
+                    isDesign = false,
+                    onClick = { onTapArrow("P") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                VariableArrowPill(
+                    shortCode = "M",
+                    glyph = variables.motivation.direction.arrowGlyph(),
+                    subtitle = "Mind · C${variables.motivation.color}.T${variables.motivation.tone}",
+                    isDesign = false,
+                    onClick = { onTapArrow("M") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
     }
@@ -347,28 +422,33 @@ private fun VariableArrowPill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(
+    Row(
         modifier = modifier
+            .heightIn(min = 48.dp)
             .clip(MaterialTheme.shapes.small)
             .background(MaterialTheme.colorScheme.surface)
             .border(1.dp, if (isDesign) TerracottaDesign.copy(alpha = 0.6f) else MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.small)
             .clickable { onClick() }
-            .padding(horizontal = 6.dp, vertical = 6.dp)
+            .padding(horizontal = 8.dp, vertical = 6.dp)
             .testTag("variable_arrow_$shortCode"),
-        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Text(
-            text = "$shortCode $glyph",
-            style = MaterialTheme.typography.titleSmall,
-            color = if (isDesign) TerracottaDesign else MaterialTheme.colorScheme.onSurface,
-            fontWeight = FontWeight.Bold,
-        )
-        Text(
-            text = subtitle,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-        )
+        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(
+                text = "$shortCode $glyph",
+                style = MaterialTheme.typography.titleSmall,
+                color = if (isDesign) TerracottaDesign else MaterialTheme.colorScheme.onSurface,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
@@ -394,6 +474,7 @@ private fun PlanetaryColumn(
             color = headerColor,
             fontWeight = FontWeight.Bold,
             textAlign = TextAlign.Center,
+            maxLines = 1,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(bottom = 4.dp),
@@ -415,29 +496,54 @@ private fun PlanetaryColumn(
                         color = TerracottaDesign,
                         modifier = Modifier.width(14.dp),
                     )
-                    Text(
-                        text = buildString {
-                            append(act.gateLine)
-                            if (act.retrograde) append("℞")
-                            if (showSubstructure) append(" ${act.color}.${act.tone}")
-                        },
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                        color = TerracottaDesign,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
+                        Text(
+                            text = buildString {
+                                append(act.gateLine)
+                                if (act.retrograde) append("℞")
+                            },
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                            color = TerracottaDesign,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                        if (showSubstructure) {
+                            Text(
+                                text = "C${act.color}·T${act.tone}·B${act.base}",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp),
+                                color = TerracottaDesign.copy(alpha = 0.8f),
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
                 } else {
-                    Text(
-                        text = buildString {
-                            if (showSubstructure) append("${act.color}.${act.tone} ")
-                            append(act.gateLine)
-                            if (act.retrograde) append("℞")
-                        },
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                    )
+                    Column(
+                        horizontalAlignment = Alignment.End,
+                        verticalArrangement = Arrangement.spacedBy(0.dp),
+                    ) {
+                        Text(
+                            text = buildString {
+                                append(act.gateLine)
+                                if (act.retrograde) append("℞")
+                            },
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                        if (showSubstructure) {
+                            Text(
+                                text = "C${act.color}·T${act.tone}·B${act.base}",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
                     Spacer(modifier = Modifier.width(2.dp))
                     Text(
                         text = act.body.symbol,
@@ -462,7 +568,10 @@ private fun BodyGraphCanvas(
     onSelectInspector: (InspectorTarget) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val textMeasurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val activeBadgeFontSize = remember(density) { with(density) { 20.5f.toSp() } }
+    val inactiveBadgeFontSize = remember(density) { with(density) { 16.5f.toSp() } }
+    val textMeasurer = rememberTextMeasurer(cacheSize = 128)
     val strokeColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
     val undefinedStrokeColor = MaterialTheme.colorScheme.outline
     val undefinedFillColor = MaterialTheme.colorScheme.surfaceVariant
@@ -499,9 +608,13 @@ private fun BodyGraphCanvas(
             .aspectRatio(aspect)
             .pointerInput(chart, geometry) {
                 detectTapGestures { offset ->
+                    if (geometry.viewBoxWidth <= 0f || geometry.viewBoxHeight <= 0f || size.width <= 0 || size.height <= 0) {
+                        return@detectTapGestures
+                    }
                     val scaleX = size.width / geometry.viewBoxWidth
                     val scaleY = size.height / geometry.viewBoxHeight
                     val scale = minOf(scaleX, scaleY)
+                    if (scale <= 0f || !scale.isFinite()) return@detectTapGestures
                     val dx = (size.width - geometry.viewBoxWidth * scale) / 2f
                     val dy = (size.height - geometry.viewBoxHeight * scale) / 2f
                     val vx = (offset.x - dx) / scale
@@ -547,9 +660,13 @@ private fun BodyGraphCanvas(
             }
             .testTag("bodygraph_canvas"),
     ) {
+        if (size.width <= 1f || size.height <= 1f || geometry.viewBoxWidth <= 0f || geometry.viewBoxHeight <= 0f) {
+            return@Canvas
+        }
         val scaleX = size.width / geometry.viewBoxWidth
         val scaleY = size.height / geometry.viewBoxHeight
         val scale = minOf(scaleX, scaleY)
+        if (scale <= 0f || !scale.isFinite()) return@Canvas
         val dx = (size.width - geometry.viewBoxWidth * scale) / 2f
         val dy = (size.height - geometry.viewBoxHeight * scale) / 2f
 
@@ -615,6 +732,8 @@ private fun BodyGraphCanvas(
                 activeChannelGates = activeChannelGates,
                 selectedInspector = selectedInspector,
                 textMeasurer = textMeasurer,
+                activeFontSize = activeBadgeFontSize,
+                inactiveFontSize = inactiveBadgeFontSize,
                 highlightColor = selectedOutlineColor,
                 personalityColor = personalityColor,
                 activeBadgeFillColor = activeBadgeFillColor,
@@ -662,15 +781,19 @@ private fun DrawScope.drawActivatedGatePath(path: Path, owner: ActivationOwner, 
         ActivationOwner.PERSONALITY -> drawPath(path = path, color = personalityColor)
         ActivationOwner.DESIGN -> drawPath(path = path, color = TerracottaDesign)
         ActivationOwner.BOTH -> {
+            val bounds = RectF()
+            @Suppress("DEPRECATION")
+            path.asAndroidPath().computeBounds(bounds, true)
+            if (bounds.isEmpty || bounds.width() <= 0f || bounds.height() <= 0f) {
+                drawPath(path = path, color = TerracottaDesign)
+                return
+            }
             clipPath(path) {
                 drawRect(color = TerracottaDesign)
-                val bounds = RectF()
-                @Suppress("DEPRECATION")
-                path.asAndroidPath().computeBounds(bounds, true)
                 val step = 18f
-                val span = bounds.height() + bounds.width() + 80f
-                var offset = -span
-                while (offset < span) {
+                val safeSpan = (bounds.height() + bounds.width() + 80f).coerceIn(1f, 4000f)
+                var offset = -safeSpan
+                while (offset < safeSpan) {
                     drawLine(
                         color = personalityColor,
                         start = Offset(bounds.left + offset, bounds.top - 20f),
@@ -691,6 +814,8 @@ private fun DrawScope.drawGateBadges(
     activeChannelGates: Set<Int>,
     selectedInspector: InspectorTarget?,
     textMeasurer: TextMeasurer,
+    activeFontSize: TextUnit,
+    inactiveFontSize: TextUnit,
     highlightColor: Color,
     personalityColor: Color,
     activeBadgeFillColor: Color,
@@ -701,12 +826,12 @@ private fun DrawScope.drawGateBadges(
 ) {
     val activeStyle = TextStyle(
         color = activeNumeralColor,
-        fontSize = 17.5.sp,
+        fontSize = activeFontSize,
         fontWeight = FontWeight.Bold,
     )
     val inactiveStyle = TextStyle(
         color = inactiveNumeralColor,
-        fontSize = 15.5.sp,
+        fontSize = inactiveFontSize,
         fontWeight = FontWeight.Medium,
     )
 

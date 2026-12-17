@@ -14,7 +14,7 @@ import com.example.firebase.AiRepository
 import com.example.firebase.ClaimTrial
 import com.example.firebase.ConsultationMessage
 import com.example.firebase.HumanDesignStore
-import com.example.firebase.PlaceholderAiRepository
+import com.example.firebase.LocalSynthesisAiRepository
 import com.example.firebase.SelfManualProfile
 import com.example.firebase.StudyLibraryStore
 import com.example.firebase.StudyReferenceDoc
@@ -97,7 +97,7 @@ class AiConsultantViewModel(
     private val userId: String,
     private val repository: HumanDesignStore,
     private val studyLibrary: StudyLibraryStore,
-    private val aiRepository: AiRepository = PlaceholderAiRepository(),
+    private val aiRepository: AiRepository = LocalSynthesisAiRepository(),
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
@@ -141,8 +141,13 @@ class AiConsultantViewModel(
         }
 
         viewModelScope.launch {
-            studyLibrary.docsFlow.collectLatest { docs ->
-                _uiState.update { it.copy(studyDocs = docs) }
+            try {
+                studyLibrary.docsFlow.collectLatest { docs ->
+                    _uiState.update { it.copy(studyDocs = docs) }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
             }
         }
 
@@ -151,6 +156,9 @@ class AiConsultantViewModel(
                 .flatMapLatest { cid ->
                     if (cid.isNullOrBlank()) flowOf(emptyList())
                     else studyLibrary.observeClaims(cid)
+                }
+                .catch { e ->
+                    if (e is CancellationException) throw e
                 }
                 .collectLatest { claims ->
                     _uiState.update { it.copy(claims = claims) }
@@ -217,28 +225,29 @@ class AiConsultantViewModel(
 
         viewModelScope.launch {
             _uiState.update { it.copy(streamState = AiStreamState.Loading) }
-            repository.addConsultationMessage(
-                userId = userId,
-                chartId = cid,
-                role = "user",
-                content = clean,
-                mapContext = currentMode.label,
-            )
-
-            val enabledDocs = withContext(Dispatchers.IO) { studyLibrary.getEnabledDocsSnapshot() }
-            val request = AiConsultationRequest(
-                mode = currentMode,
-                chart = chart,
-                frameCharts = currentFrameCharts,
-                progression = currentProgression,
-                activeManual = activeManual,
-                claims = activeClaims,
-                history = priorMessages,
-                userMessage = clean,
-                attachedDocTitles = enabledDocs.map { it.title },
-            )
-
             try {
+                repository.addConsultationMessage(
+                    userId = userId,
+                    chartId = cid,
+                    role = "user",
+                    content = clean,
+                    mapContext = currentMode.label,
+                )
+
+                val enabledDocs = withContext(Dispatchers.IO) { studyLibrary.getEnabledDocsSnapshot() }
+                val request = AiConsultationRequest(
+                    mode = currentMode,
+                    chart = chart,
+                    frameCharts = currentFrameCharts,
+                    progression = currentProgression,
+                    activeManual = activeManual,
+                    claims = activeClaims,
+                    history = priorMessages,
+                    userMessage = clean,
+                    attachedDocTitles = enabledDocs.map { it.title },
+                    attachedDocs = enabledDocs,
+                )
+
                 val sb = StringBuilder()
                 aiRepository.streamConsultation(request).collect { chunk ->
                     if (chunk.isNotEmpty()) {
@@ -420,7 +429,11 @@ class AiConsultantViewModel(
 
     fun deleteSelfManual(manualId: String) {
         viewModelScope.launch {
-            repository.deleteSelfManual(userId, manualId)
+            runCatching { repository.deleteSelfManual(userId, manualId) }
+                .onFailure { e ->
+                    if (e is CancellationException) throw e
+                    _uiState.update { it.copy(infoMessage = e.localizedMessage ?: "Delete failed.") }
+                }
         }
     }
 
@@ -428,7 +441,11 @@ class AiConsultantViewModel(
         val ids = _uiState.value.messages.map { it.id }
         if (ids.isEmpty()) return
         viewModelScope.launch {
-            repository.clearConsultations(userId, ids)
+            runCatching { repository.clearConsultations(userId, ids) }
+                .onFailure { e ->
+                    if (e is CancellationException) throw e
+                    _uiState.update { it.copy(infoMessage = e.localizedMessage ?: "Clear history failed.") }
+                }
         }
     }
 
@@ -440,7 +457,7 @@ class AiConsultantViewModel(
         private val userId: String,
         private val repository: HumanDesignStore,
         private val studyLibrary: StudyLibraryStore,
-        private val aiRepository: AiRepository = PlaceholderAiRepository(),
+        private val aiRepository: AiRepository = LocalSynthesisAiRepository(),
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {

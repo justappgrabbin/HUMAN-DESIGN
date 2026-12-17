@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import com.example.engine.AstrologyTranslationEngine
 import com.example.engine.CalculatedChart
 import com.example.engine.EphemerisEngine
+import com.example.engine.GeneKeysEngine
 import com.example.engine.GeneticCodonCatalog
 import com.example.engine.HdConstantsBundle
 import com.example.engine.LineMechanicsEngine
@@ -45,6 +46,7 @@ import com.example.engine.PlanetBody
 import com.example.engine.ReadingContentEngine
 import com.example.engine.ResonanceEngine
 import com.example.engine.VariablesEngine
+import com.example.engine.YiJingEngine
 import com.example.firebase.Resonance16Snapshot
 import com.example.ui.theme.TerracottaDesign
 import com.example.ui.viewmodel.InspectorTarget
@@ -154,11 +156,15 @@ fun MechanicInspectorSheet(
                         }.trim(),
                     )
 
+                    val geneKey = remember(gate.gate) { GeneKeysEngine.keyForGate(gate.gate) }
+                    val yiJing = remember(gate.gate) { YiJingEngine.buildReport(gate.gate) }
+
                     InspectorCard(
-                        label = "Genetics, Godhead & Boolean Coordinates",
-                        body = "Codon: ${fullGate.codonInfo.codon} (${fullGate.codonInfo.aminoAcid}) · ${fullGate.codonInfo.codonRingName}\n" +
-                            "Godhead: ${fullGate.codonInfo.godheadName} (Quarter of ${fullGate.codonInfo.godheadQuarter})\n" +
-                            "Binary (L1..L6): ${fullGate.booleanInfo.binaryBottomToTop} · Lo Shu ${fullGate.booleanInfo.lowerTrigram.loShuPosition}/${fullGate.booleanInfo.upperTrigram.loShuPosition} · Complement Gate ${fullGate.booleanInfo.complementGate}",
+                        label = "Gene Key Spectrum & YiJing Architecture (${yiJing.primary.unicodeChar} #${yiJing.primary.number} ${yiJing.primary.pinyin})",
+                        body = "Shadow: ${geneKey.shadow} → Gift: ${geneKey.gift} → Siddhi: ${geneKey.siddhi} (Partner Key ${geneKey.programmingPartner})\n" +
+                            "YiJing: ${yiJing.upperTrigram.symbol} ${yiJing.upperTrigram.natureImage} over ${yiJing.lowerTrigram.symbol} ${yiJing.lowerTrigram.natureImage} · Nuclear ${yiJing.nuclearHexagram.unicodeChar} #${yiJing.nuclearHexagram.number} (${yiJing.nuclearHexagram.pinyin}) · Opposite #${yiJing.oppositeHexagram.number} · Inverted #${yiJing.invertedHexagram.number}\n" +
+                            "Codon: ${fullGate.codonInfo.codon} (${fullGate.codonInfo.aminoAcid}) · ${fullGate.codonInfo.codonRingName}\n" +
+                            "Godhead: ${fullGate.codonInfo.godheadName} (Quarter of ${fullGate.codonInfo.godheadQuarter}) · Binary ${fullGate.booleanInfo.binaryBottomToTop}",
                     )
 
                     InspectorCard(
@@ -212,11 +218,14 @@ fun MechanicInspectorSheet(
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.primary,
                     )
+                    val geneKey = remember(target.gateNumber) { GeneKeysEngine.keyForGate(target.gateNumber) }
+                    val yiJing = remember(target.gateNumber) { YiJingEngine.buildReport(target.gateNumber) }
+
                     InspectorCard(
-                        label = "Codon, Godhead & 6-Bit Polarity",
-                        body = "Codon: ${fullGate.codonInfo.codon} (${fullGate.codonInfo.aminoAcid}) · ${fullGate.codonInfo.codonRingName}\n" +
-                            "Godhead: ${fullGate.codonInfo.godheadName} (${fullGate.codonInfo.godheadQuarter})\n" +
-                            "Binary: ${fullGate.booleanInfo.binaryBottomToTop} · Complement Gate ${fullGate.booleanInfo.complementGate}",
+                        label = "Gene Key, YiJing (${yiJing.primary.unicodeChar} #${yiJing.primary.number} ${yiJing.primary.pinyin}) & Codon",
+                        body = "Shadow: ${geneKey.shadow} → Gift: ${geneKey.gift} → Siddhi: ${geneKey.siddhi} (Partner Key ${geneKey.programmingPartner})\n" +
+                            "Trigrams: ${yiJing.upperTrigram.symbol} ${yiJing.upperTrigram.natureImage} / ${yiJing.lowerTrigram.symbol} ${yiJing.lowerTrigram.natureImage} · Nuclear ${yiJing.nuclearHexagram.unicodeChar} #${yiJing.nuclearHexagram.number} · Opposite #${yiJing.oppositeHexagram.number} · Inverted #${yiJing.invertedHexagram.number}\n" +
+                            "Codon: ${fullGate.codonInfo.codon} (${fullGate.codonInfo.aminoAcid}) · Godhead: ${fullGate.codonInfo.godheadName} (${fullGate.codonInfo.godheadQuarter})",
                     )
                     if (highlight != null) {
                         InspectorCard(label = highlight.first, body = highlight.second)
@@ -310,11 +319,13 @@ fun MechanicInspectorSheet(
                             "Sign Ruler: ${astro.signRuler} • Planetary Dignity: ${astro.dignity}\n" +
                             "Principle: ${astro.signTheme}",
                     )
+                    val geneKey = remember(act.gate) { GeneKeysEngine.keyForGate(act.gate) }
+                    val yiJing = remember(act.gate) { YiJingEngine.buildReport(act.gate) }
                     InspectorCard(
-                        label = "Boolean & Lo Shu Magic Square Position",
-                        body = "6-Bit Vector (L1..L6): ${boolInfo.binaryBottomToTop}\n" +
-                            "Lower ${boolInfo.lowerTrigram.name} (Lo Shu ${boolInfo.lowerTrigram.loShuNumber}) · Upper ${boolInfo.upperTrigram.name} (Lo Shu ${boolInfo.upperTrigram.loShuNumber})\n" +
-                            "Matrix Cell: (${boolInfo.lowerTrigram.matrixIndex}, ${boolInfo.upperTrigram.matrixIndex}) · Complement: Gate ${boolInfo.complementGate}",
+                        label = "Gene Key & YiJing Hexagram (${yiJing.primary.unicodeChar} #${yiJing.primary.number} ${yiJing.primary.pinyin})",
+                        body = "Gene Key ${act.gate}: Shadow ${geneKey.shadow} → Gift ${geneKey.gift} → Siddhi ${geneKey.siddhi} (Partner Key ${geneKey.programmingPartner})\n" +
+                            "6-Bit Vector (L1..L6): ${boolInfo.binaryBottomToTop} · Nuclear ${yiJing.nuclearHexagram.unicodeChar} #${yiJing.nuclearHexagram.number} · Inverted #${yiJing.invertedHexagram.number}\n" +
+                            "Lower ${yiJing.lowerTrigram.symbol} ${yiJing.lowerTrigram.natureImage} (Lo Shu ${boolInfo.lowerTrigram.loShuNumber}) · Upper ${yiJing.upperTrigram.symbol} ${yiJing.upperTrigram.natureImage} (Lo Shu ${boolInfo.upperTrigram.loShuNumber})",
                     )
                     if (onSaveNote != null) {
                         val key = "gate:${act.gate}"

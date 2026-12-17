@@ -1,8 +1,8 @@
 <resources>
     <string name="app_name">Human Design</string>
     <string name="nav_bodygraph">BodyGraph</string>
-    <string name="nav_readings_lab">Readings</string>
-    <string name="nav_cycles_synastry">Cycles</string>
+    <string name="nav_resonance">Resonance</string>
+    <string name="nav_science">Science</string>
     <string name="nav_ai_consultant">Consultant</string>
     <string name="auth_eyebrow">HUMAN DESIGN ATLAS &amp; EXPERIMENT</string>
     <string name="auth_title">Rave BodyGraph &amp; Living Synthesis</string>

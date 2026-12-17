@@ -20,13 +20,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AlertDialog
@@ -34,7 +34,6 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -46,6 +45,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,17 +66,41 @@ import com.example.firebase.NodeCalculationMode
 import com.example.firebase.SavedChart
 import com.example.firebase.UiState
 import com.example.ui.components.ChartEditorSheet
+import com.example.ui.components.DropdownOption
+import com.example.ui.components.GroupedDropdownSelector
 import com.example.ui.components.MechanicInspectorSheet
 import com.example.ui.components.RaveBodyGraphSection
 import com.example.ui.viewmodel.AtlasUiState
+import com.example.ui.viewmodel.DeepMapKind
 import com.example.ui.viewmodel.InspectorTarget
+import com.example.ui.viewmodel.QuestionLensKind
+import com.example.ui.viewmodel.TopicFocusKind
+import java.time.Instant
 
-private enum class BodyGraphSubTab(val label: String) {
-    GRAPH("BodyGraph"),
-    VARIABLES_PHS("Variables & PHS"),
-    LINES_384("384 Lines"),
-    DREAMRAVE("DreamRave"),
-    PENTA_FORMS("Penta, Wa & Forms"),
+private enum class BodyGraphSubTab(
+    val label: String,
+    val subtitle: String,
+    val category: String,
+    val testTag: String,
+) {
+    GRAPH("BodyGraph", "Interactive Rave chart, planet tables & channels", "Core Mechanics", "bg_subtab_graph"),
+    VARIABLES_PHS("Variables & PHS", "4 Transformation arrows, PHS & 16 configurations", "Core Mechanics", "bg_subtab_variables_phs"),
+    RAVE_PSYCH("Rave Psychology", "Motivation, Transference, Perspective & Base", "Core Mechanics", "bg_subtab_rave_psych"),
+    LINES_384("384 Lines & Codons", "64 Gates, exaltations, detriments & amino acids", "Core Mechanics", "bg_subtab_lines_384"),
+    DREAMRAVE("DreamRave", "Nocturnal 5-Center sleeping matrix & portals", "Core Mechanics", "bg_subtab_dreamrave"),
+    PENTA_FORMS("Penta, Wa & Forms", "Family / BG5 group dynamics & non-human forms", "Core Mechanics", "bg_subtab_penta_forms"),
+    DEEP_MAPS("Deep Maps", "Body, Talent, Wealth, Relationship & Mission", "Readings & Insights", "readings_subtab_deep_maps"),
+    LENSES("Lenses & Audit", "3-Layer Audit, 4 Question Lenses & 12 Topics", "Readings & Insights", "readings_subtab_lenses"),
+    BODY_CAREER("Body & Career", "Career rhythm, environment & 9-center map", "Readings & Insights", "readings_subtab_body_career"),
+    TRANSITS("Transits", "Daily transit sky overlay & temporary channels", "Cycles & Sky", "cycles_subtab_transits"),
+    MANDALA_ASTRO("Mandala & Astro", "360° Wheel, Houses, Relocation, Jyotish & 2027", "Cycles & Sky", "cycles_subtab_mandala_astro"),
+    PROGRESSIONS("Progressions", "Secondary progressions (1 day = 1 year)", "Cycles & Sky", "cycles_subtab_progressions"),
+    ASTRO_BOOLEAN("Astro-HD & Boolean", "6-bit hexagram vectors & Lo Shu squares", "Cycles & Sky", "cycles_subtab_astro_boolean"),
+    RETURNS("Life Returns", "Solar, Saturn, Uranus & Chiron return passes", "Cycles & Sky", "cycles_subtab_returns"),
+    GENE_KEYS("Gene Keys & Golden Path", "Hologenetic 11 Spheres: Shadow, Gift & Siddhi", "Readings & Insights", "bg_subtab_gene_keys"),
+    DAILY_HOROSCOPE("Daily Horoscope & Sky", "Live transit horoscope, 4 vibe meters & 12-sign pulse", "Readings & Insights", "readings_subtab_horoscope"),
+    YIJING_HEXAGRAMS("YiJing Hexagram Lab", "Nuclear, Opposite & Inverted 64-Hexagram geometry", "Core Mechanics", "bg_subtab_yijing"),
+    TAIBU_BAZI("BaZi & Taibu Divination", "Four Pillars (八字), Wu Xing, Meihua Yishu & Xiao Liuren", "Core Mechanics", "bg_subtab_taibu_bazi"),
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -89,18 +113,28 @@ fun BodyGraphScreen(
     onDeleteChart: (String) -> Unit,
     onOpenInspector: (InspectorTarget?) -> Unit,
     onSaveMechanicNote: (String, String) -> Unit = { _, _ -> },
+    onSelectMapKind: (DeepMapKind) -> Unit = {},
+    onSelectQuestionLens: (QuestionLensKind) -> Unit = {},
+    onSelectTopicFocus: (TopicFocusKind) -> Unit = {},
+    onUpdateTransitInstant: (Instant) -> Unit = {},
+    onSelectTransitFrame: (ZodiacFrame) -> Unit = {},
+    onUpdateProgressionInstant: (Instant) -> Unit = {},
+    onSelectProgressionFrame: (ZodiacFrame) -> Unit = {},
+    onUpdateReturnsYear: (Int) -> Unit = {},
+    onShowMessage: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val constants = remember(context) { HdAssetLoader.constants(context) }
 
-    var subTab by remember { mutableStateOf(BodyGraphSubTab.GRAPH) }
+    var subTabName by rememberSaveable { mutableStateOf(BodyGraphSubTab.GRAPH.name) }
+    val subTab = BodyGraphSubTab.entries.firstOrNull { it.name == subTabName } ?: BodyGraphSubTab.GRAPH
     var editingExistingChart by remember { mutableStateOf<SavedChart?>(null) }
     var showCreateChartSheet by remember { mutableStateOf(false) }
     var showTrustChainDialog by remember { mutableStateOf(false) }
 
     BackHandler(enabled = subTab != BodyGraphSubTab.GRAPH) {
-        subTab = BodyGraphSubTab.GRAPH
+        subTabName = BodyGraphSubTab.GRAPH.name
     }
 
     val chartsList = (state.chartsState as? UiState.Success)?.data.orEmpty()
@@ -111,15 +145,17 @@ fun BodyGraphScreen(
         modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter,
     ) {
-        LazyColumn(
+        Column(
             modifier = Modifier
                 .widthIn(max = 820.dp)
                 .fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            // 1) Chart Switcher & Action Bar
-            item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 ChartSwitcherHeader(
                     charts = chartsList,
                     selectedChartId = state.selectedChartId,
@@ -127,31 +163,69 @@ fun BodyGraphScreen(
                     onCreateNew = { showCreateChartSheet = true },
                     onEditCurrent = { editingExistingChart = activeSaved },
                 )
-            }
 
-            if (state.chartsState is UiState.Loading || (state.isCalculatingChart && chart == null)) {
-                item {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 48.dp),
-                        contentAlignment = Alignment.Center,
+                if (chart != null) {
+                    val isReadingTab = subTab == BodyGraphSubTab.DEEP_MAPS ||
+                        subTab == BodyGraphSubTab.LENSES ||
+                        subTab == BodyGraphSubTab.BODY_CAREER
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            CircularProgressIndicator()
-                            Text(
-                                text = "Computing Tropical, Draconic Mean/True & Fagan-Bradley ephemeris...",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        GroupedDropdownSelector(
+                            categoryLabel = "Chart, Readings & Cycles Explorer",
+                            selectedValue = subTab,
+                            options = remember {
+                                BodyGraphSubTab.entries.map { entry ->
+                                    DropdownOption(
+                                        value = entry,
+                                        label = entry.label,
+                                        subtitle = entry.subtitle,
+                                        category = entry.category,
+                                        testTag = entry.testTag,
+                                    )
+                                }
+                            },
+                            onSelect = { subTabName = it.name },
+                            anchorTestTag = "bg_view_dropdown",
+                            leadingIcon = Icons.Outlined.Explore,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (isReadingTab) {
+                            ShareReadingBookletButton(
+                                chart = state.calculatedChart ?: chart,
+                                sensitivity = state.sensitivityReport,
+                                constants = constants,
+                                onShowMessage = onShowMessage,
                             )
                         }
                     }
                 }
+            }
+
+            if (state.chartsState is UiState.Loading || (state.isCalculatingChart && chart == null)) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(vertical = 48.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        CircularProgressIndicator()
+                        Text(
+                            text = "Computing Tropical, Draconic Mean/True & Fagan-Bradley ephemeris...",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
             } else if (state.chartsState is UiState.Error) {
-                item {
+                Box(modifier = Modifier.weight(1f).fillMaxWidth().padding(16.dp)) {
                     Card(
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
                         modifier = Modifier.fillMaxWidth(),
@@ -165,38 +239,13 @@ fun BodyGraphScreen(
                     }
                 }
             } else if (chart != null) {
-                // 2) Sub-tab navigation (BodyGraph | Variables & PHS | 384 Lines | DreamRave | Penta & Forms)
-                item {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(BodyGraphSubTab.entries) { entry ->
-                            FilterChip(
-                                selected = subTab == entry,
-                                onClick = { subTab = entry },
-                                label = { Text(entry.label, maxLines = 1) },
-                                modifier = Modifier.testTag("bg_subtab_${entry.name.lowercase()}"),
-                            )
-                        }
-                    }
-                }
-
-                if (subTab != BodyGraphSubTab.GRAPH) {
-                    item {
-                        val initialVfTab = when (subTab) {
-                            BodyGraphSubTab.VARIABLES_PHS -> VariablesFormsTab.VARIABLES_PHS
-                            BodyGraphSubTab.LINES_384 -> VariablesFormsTab.LINES_384
-                            BodyGraphSubTab.DREAMRAVE -> VariablesFormsTab.DREAMRAVE
-                            BodyGraphSubTab.PENTA_FORMS -> VariablesFormsTab.PENTA_WA_FORMS
-                            BodyGraphSubTab.GRAPH -> VariablesFormsTab.VARIABLES_PHS
-                        }
-                        VariablesAndFormsSection(
-                            chart = chart,
-                            savedCharts = chartsList,
-                            initialTab = initialVfTab,
-                            transitInstant = state.transitInstant,
-                            onInspectGateNumber = { gateNum -> onOpenInspector(InspectorTarget.RawGate(gateNum)) },
-                        )
-                    }
-                } else {
+                when (subTab) {
+                    BodyGraphSubTab.GRAPH -> {
+                        LazyColumn(
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(16.dp),
+                        ) {
                     // 2) Birth Timestamp, Sensitivity Pill & Calculation Trust Chain
                     item {
                         ChartMetadataRibbon(
@@ -255,14 +304,200 @@ fun BodyGraphScreen(
 
                     // 7) Circuitry Balance & Hanging / Split-Bridge Gates
                     item {
-                        CircuitryAndHangingSection(
-                            chart = chart,
-                            constants = constants,
-                        )
+                            CircuitryAndHangingSection(
+                                chart = chart,
+                                constants = constants,
+                            )
+                        }
+
+                        item { Spacer(modifier = Modifier.height(24.dp)) }
+                        }
+                    }
+
+                    BodyGraphSubTab.VARIABLES_PHS,
+                    BodyGraphSubTab.RAVE_PSYCH,
+                    BodyGraphSubTab.LINES_384,
+                    BodyGraphSubTab.DREAMRAVE,
+                    BodyGraphSubTab.PENTA_FORMS -> {
+                        val initialVfTab = when (subTab) {
+                            BodyGraphSubTab.VARIABLES_PHS -> VariablesFormsTab.VARIABLES_PHS
+                            BodyGraphSubTab.RAVE_PSYCH -> VariablesFormsTab.RAVE_PSYCH
+                            BodyGraphSubTab.LINES_384 -> VariablesFormsTab.LINES_384
+                            BodyGraphSubTab.DREAMRAVE -> VariablesFormsTab.DREAMRAVE
+                            BodyGraphSubTab.PENTA_FORMS -> VariablesFormsTab.PENTA_WA_FORMS
+                            BodyGraphSubTab.GRAPH,
+                            BodyGraphSubTab.DEEP_MAPS,
+                            BodyGraphSubTab.LENSES,
+                            BodyGraphSubTab.BODY_CAREER,
+                            BodyGraphSubTab.TRANSITS,
+                            BodyGraphSubTab.MANDALA_ASTRO,
+                            BodyGraphSubTab.PROGRESSIONS,
+                            BodyGraphSubTab.ASTRO_BOOLEAN,
+                            BodyGraphSubTab.RETURNS,
+                            BodyGraphSubTab.GENE_KEYS,
+                            BodyGraphSubTab.DAILY_HOROSCOPE,
+                            BodyGraphSubTab.YIJING_HEXAGRAMS,
+                            BodyGraphSubTab.TAIBU_BAZI -> VariablesFormsTab.VARIABLES_PHS
+                        }
+                        LazyColumn(
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            item {
+                                VariablesAndFormsSection(
+                                    chart = chart,
+                                    savedCharts = chartsList,
+                                    initialTab = initialVfTab,
+                                    transitInstant = state.transitInstant,
+                                    showTabSelector = false,
+                                    onInspectGateNumber = { gateNum -> onOpenInspector(InspectorTarget.RawGate(gateNum)) },
+                                )
+                            }
+                            item { Spacer(modifier = Modifier.height(24.dp)) }
+                        }
+                    }
+
+                    BodyGraphSubTab.DEEP_MAPS,
+                    BodyGraphSubTab.LENSES,
+                    BodyGraphSubTab.BODY_CAREER -> {
+                        val readingTab = when (subTab) {
+                            BodyGraphSubTab.DEEP_MAPS -> ReadingsSubTab.DEEP_MAPS
+                            BodyGraphSubTab.LENSES -> ReadingsSubTab.LENSES
+                            else -> ReadingsSubTab.BODY_CAREER
+                        }
+                        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                            ReadingsAndLabScreen(
+                                state = state,
+                                onSelectMapKind = onSelectMapKind,
+                                onSelectQuestionLens = onSelectQuestionLens,
+                                onSelectTopicFocus = onSelectTopicFocus,
+                                onAddExperiment = { _, _, _, _, _, _, _ -> },
+                                onUpdateExperiment = { _, _, _ -> },
+                                onDeleteExperiment = {},
+                                onAddClaimTrial = { _, _, _, _ -> },
+                                onResolveClaimTrial = { _, _, _ -> },
+                                onDeleteClaimTrial = {},
+                                onSaveResonanceBeacon = { _, _, _, _, _, _, _ -> },
+                                onProposeResonanceExchange = { _, _ -> },
+                                onRespondToResonanceLink = { _, _ -> },
+                                onAskCoachForExchange = {},
+                                onShowMessage = onShowMessage,
+                                forcedSubTab = readingTab,
+                                showHeaderAndSubTabs = false,
+                            )
+                        }
+                    }
+
+                    BodyGraphSubTab.TRANSITS,
+                    BodyGraphSubTab.MANDALA_ASTRO,
+                    BodyGraphSubTab.PROGRESSIONS,
+                    BodyGraphSubTab.ASTRO_BOOLEAN,
+                    BodyGraphSubTab.RETURNS -> {
+                        val cycleTab = when (subTab) {
+                            BodyGraphSubTab.TRANSITS -> CyclesSubTab.TRANSITS
+                            BodyGraphSubTab.MANDALA_ASTRO -> CyclesSubTab.MANDALA_ASTRO
+                            BodyGraphSubTab.PROGRESSIONS -> CyclesSubTab.PROGRESSIONS
+                            BodyGraphSubTab.ASTRO_BOOLEAN -> CyclesSubTab.ASTRO_BOOLEAN
+                            BodyGraphSubTab.RETURNS -> CyclesSubTab.RETURNS
+                            BodyGraphSubTab.GRAPH,
+                            BodyGraphSubTab.VARIABLES_PHS,
+                            BodyGraphSubTab.RAVE_PSYCH,
+                            BodyGraphSubTab.LINES_384,
+                            BodyGraphSubTab.DREAMRAVE,
+                            BodyGraphSubTab.PENTA_FORMS,
+                            BodyGraphSubTab.DEEP_MAPS,
+                            BodyGraphSubTab.LENSES,
+                            BodyGraphSubTab.BODY_CAREER,
+                            BodyGraphSubTab.GENE_KEYS,
+                            BodyGraphSubTab.DAILY_HOROSCOPE,
+                            BodyGraphSubTab.YIJING_HEXAGRAMS,
+                            BodyGraphSubTab.TAIBU_BAZI -> CyclesSubTab.TRANSITS
+                        }
+                        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                            CyclesAndSynastryScreen(
+                                state = state,
+                                onUpdateTransitInstant = onUpdateTransitInstant,
+                                onSelectTransitFrame = onSelectTransitFrame,
+                                onUpdateProgressionInstant = onUpdateProgressionInstant,
+                                onSelectProgressionFrame = onSelectProgressionFrame,
+                                onUpdateReturnsYear = onUpdateReturnsYear,
+                                onSelectPartnerSavedChart = {},
+                                onApplyCustomPartner = {},
+                                onInspectGate = { gateNum -> onOpenInspector(InspectorTarget.RawGate(gateNum)) },
+                                onDismissInspector = { onOpenInspector(null) },
+                                onSaveMechanicNote = onSaveMechanicNote,
+                                forcedSubTab = cycleTab,
+                                showSubTabSelector = false,
+                                showInspectorSheet = false,
+                            )
+                        }
+                    }
+
+                    BodyGraphSubTab.GENE_KEYS -> {
+                        LazyColumn(
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            item {
+                                GeneKeysGoldenPathSection(
+                                    chart = chart,
+                                    onInspectGate = { gateNum -> onOpenInspector(InspectorTarget.RawGate(gateNum)) },
+                                )
+                            }
+                            item { Spacer(modifier = Modifier.height(24.dp)) }
+                        }
+                    }
+
+                    BodyGraphSubTab.YIJING_HEXAGRAMS -> {
+                        LazyColumn(
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            item {
+                                YiJingHexagramLabSection(
+                                    chart = chart,
+                                    onInspectGate = { gateNum -> onOpenInspector(InspectorTarget.RawGate(gateNum)) },
+                                )
+                            }
+                            item { Spacer(modifier = Modifier.height(24.dp)) }
+                        }
+                    }
+
+                    BodyGraphSubTab.TAIBU_BAZI -> {
+                        LazyColumn(
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            item {
+                                TaibuBaZiSection(
+                                    chart = chart,
+                                    onInspectGate = { gateNum -> onOpenInspector(InspectorTarget.RawGate(gateNum)) },
+                                )
+                            }
+                            item { Spacer(modifier = Modifier.height(24.dp)) }
+                        }
+                    }
+
+                    BodyGraphSubTab.DAILY_HOROSCOPE -> {
+                        LazyColumn(
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            item {
+                                DailyHoroscopeSection(
+                                    chart = chart,
+                                    transitInstant = state.transitInstant,
+                                )
+                            }
+                            item { Spacer(modifier = Modifier.height(24.dp)) }
+                        }
                     }
                 }
-
-                item { Spacer(modifier = Modifier.height(24.dp)) }
             }
         }
     }
@@ -381,26 +616,30 @@ private fun ZodiacFrameLayerSelector(
                     fontWeight = FontWeight.SemiBold,
                 )
             }
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(ZodiacFrame.entries) { frame ->
-                    FilterChip(
-                        selected = selectedFrame == frame,
-                        onClick = { onSelectFrame(frame) },
-                        label = {
-                            Text(
-                                text = when (frame) {
-                                    ZodiacFrame.TROPICAL -> "Tropical (Form)"
-                                    ZodiacFrame.DRACONIC_MEAN -> "Drac. Mean (Indiv.)"
-                                    ZodiacFrame.DRACONIC_TRUE -> "Drac. True (Ego)"
-                                    ZodiacFrame.SIDEREAL_FAGAN -> "Fagan Sidereal (Mind)"
-                                },
-                                maxLines = 1,
-                            )
-                        },
-                        modifier = Modifier.testTag("frame_chip_${frame.id}"),
-                    )
-                }
-            }
+            GroupedDropdownSelector(
+                categoryLabel = "Consciousness Layer (Personality Sun Anchor)",
+                selectedValue = selectedFrame,
+                options = remember {
+                    ZodiacFrame.entries.map { frame ->
+                        val title = when (frame) {
+                            ZodiacFrame.TROPICAL -> "Tropical (Form)"
+                            ZodiacFrame.DRACONIC_MEAN -> "Draconic Mean (Indiv.)"
+                            ZodiacFrame.DRACONIC_TRUE -> "Draconic True (Ego)"
+                            ZodiacFrame.SIDEREAL_FAGAN -> "Fagan Sidereal (Mind)"
+                        }
+                        DropdownOption(
+                            value = frame,
+                            label = title,
+                            subtitle = frame.roleTitle,
+                            testTag = "frame_chip_${frame.id}",
+                        )
+                    }
+                },
+                onSelect = onSelectFrame,
+                anchorTestTag = "zodiac_frame_dropdown",
+                leadingIcon = Icons.Outlined.Layers,
+                compact = true,
+            )
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -437,23 +676,29 @@ private fun ChartSwitcherHeader(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        LazyRow(
-            modifier = Modifier.weight(1f),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            items(charts, key = { it.id }) { item ->
-                FilterChip(
-                    selected = item.id == selectedChartId,
-                    onClick = { onSelectChart(item.id) },
-                    label = {
-                        Text(
-                            text = if (item.primaryChart) "${item.name} ★" else item.name,
-                            maxLines = 1,
+        if (charts.isNotEmpty()) {
+            val selectedValue = if (charts.any { it.id == selectedChartId }) selectedChartId!! else charts.first().id
+            GroupedDropdownSelector(
+                categoryLabel = "Birth Chart (${charts.size} saved)",
+                selectedValue = selectedValue,
+                options = remember(charts) {
+                    charts.map { item ->
+                        DropdownOption(
+                            value = item.id,
+                            label = if (item.primaryChart) "${item.name} ★" else item.name,
+                            subtitle = "${item.birthDate} · ${item.birthTime} (${item.placeLabel ?: item.timezoneId})",
+                            testTag = "chart_chip_${item.id}",
                         )
-                    },
-                    modifier = Modifier.testTag("chart_chip_${item.id}"),
-                )
-            }
+                    }
+                },
+                onSelect = onSelectChart,
+                anchorTestTag = "chart_selector_dropdown",
+                leadingIcon = Icons.Outlined.Person,
+                compact = true,
+                modifier = Modifier.weight(1f),
+            )
+        } else {
+            Spacer(modifier = Modifier.weight(1f))
         }
         IconButton(
             onClick = onEditCurrent,
@@ -548,7 +793,7 @@ private fun ChartMetadataRibbon(
                 ) {
                     Icon(Icons.Outlined.Info, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                     Text(
-                        text = "±${sensitivity.windowMinutes}m Sensitivity Alert: ${sensitivity.changedFields.joinToString()} shift across your time window. Review both scenarios in the Readings & Lab tab.",
+                        text = "±${sensitivity.windowMinutes}m Sensitivity Alert: ${sensitivity.changedFields.joinToString()} shift across your time window. Review both scenarios in Lenses & Audit.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                     )
@@ -665,20 +910,20 @@ private fun AstrologyPlacementsSection(
             }
 
             if (expanded) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = !showDesignSide,
-                        onClick = { showDesignSide = false },
-                        label = { Text("Personality (13)") },
-                        modifier = Modifier.testTag("astro_side_personality"),
-                    )
-                    FilterChip(
-                        selected = showDesignSide,
-                        onClick = { showDesignSide = true },
-                        label = { Text("Design -88° (13)") },
-                        modifier = Modifier.testTag("astro_side_design"),
-                    )
-                }
+                GroupedDropdownSelector(
+                    categoryLabel = "Activation Side",
+                    selectedValue = showDesignSide,
+                    options = remember {
+                        listOf(
+                            DropdownOption(false, "Personality (13)", "Conscious birth-time planetary placements", testTag = "astro_side_personality"),
+                            DropdownOption(true, "Design -88° (13)", "Unconscious -88° solar arc placements", testTag = "astro_side_design"),
+                        )
+                    },
+                    onSelect = { showDesignSide = it },
+                    anchorTestTag = "astro_side_dropdown",
+                    leadingIcon = Icons.Outlined.Layers,
+                    compact = true,
+                )
                 activeList.forEach { act ->
                     val astro = AstrologyTranslationEngine.astrologyPlacementInfo(act.body, act.lonDeg)
                     val boolInfo = AstrologyTranslationEngine.booleanInfoForGate(act.gate)

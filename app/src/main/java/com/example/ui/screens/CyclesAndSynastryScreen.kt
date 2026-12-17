@@ -19,47 +19,60 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Timeline
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.engine.AshtakootaMatchReport
 import com.example.engine.AstrologyTranslationEngine
 import com.example.engine.BirthInput
 import com.example.engine.CompositeChannelKind
+import com.example.engine.DailyHoroscopeEngine
 import com.example.engine.HdAssetLoader
 import com.example.engine.PlanetaryReturnResult
 import com.example.engine.ReadingContentEngine
 import com.example.engine.TransitChannelKind
+import com.example.engine.VedAstroExtensionsEngine
+import com.example.engine.ZodiacCompatibilityReport
 import com.example.engine.ZodiacFrame
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.ui.draw.clip
 import com.example.firebase.SavedChart
 import com.example.firebase.UiState
+import com.example.ui.components.DropdownOption
+import com.example.ui.components.GroupedDropdownSelector
 import com.example.ui.components.MechanicInspectorSheet
 import com.example.ui.viewmodel.AtlasUiState
 import com.example.ui.viewmodel.InspectorTarget
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 
-private enum class CyclesSubTab(val label: String) {
+enum class CyclesSubTab(val label: String) {
     TRANSITS("Transits"),
     MANDALA_ASTRO("Mandala & Astro"),
     PROGRESSIONS("Progressions"),
@@ -82,16 +95,20 @@ fun CyclesAndSynastryScreen(
     onInspectGate: (Int) -> Unit = {},
     onDismissInspector: () -> Unit = {},
     onSaveMechanicNote: (String, String) -> Unit = { _, _ -> },
+    forcedSubTab: CyclesSubTab? = null,
+    showSubTabSelector: Boolean = true,
+    showInspectorSheet: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val constants = remember(context) { HdAssetLoader.constants(context) }
-    var subTab by remember { mutableStateOf(CyclesSubTab.TRANSITS) }
+    var internalSubTab by remember { mutableStateOf(forcedSubTab ?: CyclesSubTab.TRANSITS) }
+    val subTab = forcedSubTab ?: internalSubTab
     var booleanTargetFrame by remember { mutableStateOf(ZodiacFrame.DRACONIC_MEAN) }
     var showProgDesign by remember { mutableStateOf(false) }
 
-    BackHandler(enabled = subTab != CyclesSubTab.TRANSITS) {
-        subTab = CyclesSubTab.TRANSITS
+    BackHandler(enabled = forcedSubTab == null && subTab != CyclesSubTab.TRANSITS) {
+        internalSubTab = CyclesSubTab.TRANSITS
     }
 
     val chart = state.calculatedChart
@@ -100,9 +117,12 @@ fun CyclesAndSynastryScreen(
         savedCharts.filter { it.id != state.selectedChartId }
     }
     val booleanTargetChart = chart?.let { state.allFrameCharts[booleanTargetFrame] ?: it }
-    val booleanEntries = remember(chart, booleanTargetChart) {
-        if (chart != null && booleanTargetChart != null) {
-            AstrologyTranslationEngine.buildTranslationComparison(chart, booleanTargetChart)
+    var booleanEntries by remember { mutableStateOf<List<com.example.engine.AstroTranslationEntry>>(emptyList()) }
+    LaunchedEffect(chart, booleanTargetChart) {
+        booleanEntries = if (chart != null && booleanTargetChart != null) {
+            withContext(Dispatchers.Default) {
+                AstrologyTranslationEngine.buildTranslationComparison(chart, booleanTargetChart)
+            }
         } else {
             emptyList()
         }
@@ -126,18 +146,27 @@ fun CyclesAndSynastryScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Cycles, Progressions & Astro-HD Matrix", style = MaterialTheme.typography.headlineSmall)
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(CyclesSubTab.entries) { tab ->
-                            FilterChip(
-                                selected = subTab == tab,
-                                onClick = { subTab = tab },
-                                label = { Text(tab.label, maxLines = 1) },
-                                modifier = Modifier.testTag("cycles_subtab_${tab.name.lowercase()}"),
-                            )
-                        }
+            if (showSubTabSelector) {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Cycles, Progressions & Astro-HD Matrix", style = MaterialTheme.typography.headlineSmall)
+                        GroupedDropdownSelector(
+                            categoryLabel = "Cycles & Sky View",
+                            selectedValue = subTab,
+                            options = remember {
+                                listOf(
+                                    DropdownOption(CyclesSubTab.TRANSITS, CyclesSubTab.TRANSITS.label, "Planetary transit weather & active bridges", "Timing & Transits", "cycles_subtab_transits"),
+                                    DropdownOption(CyclesSubTab.MANDALA_ASTRO, CyclesSubTab.MANDALA_ASTRO.label, "Rave Mandala, Houses, ACG & Jyotish", "Wheels & Sky", "cycles_subtab_mandala_astro"),
+                                    DropdownOption(CyclesSubTab.PROGRESSIONS, CyclesSubTab.PROGRESSIONS.label, "Secondary Progressions (1 day = 1 year)", "Timing & Transits", "cycles_subtab_progressions"),
+                                    DropdownOption(CyclesSubTab.ASTRO_BOOLEAN, CyclesSubTab.ASTRO_BOOLEAN.label, "Binary hexagram vectors & Lo Shu squares", "Matrix & Logic", "cycles_subtab_astro_boolean"),
+                                    DropdownOption(CyclesSubTab.RETURNS, CyclesSubTab.RETURNS.label, "Solar, Saturn, Uranus & Chiron returns", "Timing & Transits", "cycles_subtab_returns"),
+                                    DropdownOption(CyclesSubTab.SYNASTRY, CyclesSubTab.SYNASTRY.label, "Two-person composite & electromagnetic bridges", "Relational", "cycles_subtab_synastry"),
+                                )
+                            },
+                            onSelect = { internalSubTab = it },
+                            anchorTestTag = "cycles_subtab_dropdown",
+                            leadingIcon = Icons.Outlined.Timeline,
+                        )
                     }
                 }
             }
@@ -170,16 +199,24 @@ fun CyclesAndSynastryScreen(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.primary,
                                 )
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    items(ZodiacFrame.entries) { frame ->
-                                        FilterChip(
-                                            selected = state.transitFrame == frame,
-                                            onClick = { onSelectTransitFrame(frame) },
-                                            label = { Text(frame.shortLabel) },
-                                            modifier = Modifier.testTag("transit_frame_${frame.id}"),
-                                        )
-                                    }
-                                }
+                                GroupedDropdownSelector(
+                                    categoryLabel = "Transit Zodiac Frame",
+                                    selectedValue = state.transitFrame,
+                                    options = remember {
+                                        ZodiacFrame.entries.map { frame ->
+                                            DropdownOption(
+                                                value = frame,
+                                                label = frame.shortLabel,
+                                                subtitle = frame.roleTitle,
+                                                testTag = "transit_frame_${frame.id}",
+                                            )
+                                        }
+                                    },
+                                    onSelect = onSelectTransitFrame,
+                                    anchorTestTag = "transit_frame_dropdown",
+                                    leadingIcon = Icons.Outlined.Layers,
+                                    compact = true,
+                                )
                                 FlowRow(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -301,16 +338,24 @@ fun CyclesAndSynastryScreen(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.primary,
                                 )
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    items(ZodiacFrame.entries) { frame ->
-                                        FilterChip(
-                                            selected = state.progressionFrame == frame,
-                                            onClick = { onSelectProgressionFrame(frame) },
-                                            label = { Text(frame.shortLabel) },
-                                            modifier = Modifier.testTag("prog_frame_${frame.id}"),
-                                        )
-                                    }
-                                }
+                                GroupedDropdownSelector(
+                                    categoryLabel = "Progression Zodiac Frame",
+                                    selectedValue = state.progressionFrame,
+                                    options = remember {
+                                        ZodiacFrame.entries.map { frame ->
+                                            DropdownOption(
+                                                value = frame,
+                                                label = frame.shortLabel,
+                                                subtitle = frame.roleTitle,
+                                                testTag = "prog_frame_${frame.id}",
+                                            )
+                                        }
+                                    },
+                                    onSelect = onSelectProgressionFrame,
+                                    anchorTestTag = "prog_frame_dropdown",
+                                    leadingIcon = Icons.Outlined.Layers,
+                                    compact = true,
+                                )
                                 Text(
                                     text = "Target Date: ${state.progressionInstant.toString().take(10)}",
                                     style = MaterialTheme.typography.labelMedium,
@@ -372,18 +417,20 @@ fun CyclesAndSynastryScreen(
                         }
 
                         item {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                FilterChip(
-                                    selected = !showProgDesign,
-                                    onClick = { showProgDesign = false },
-                                    label = { Text("Progressed Personality (13)") },
-                                )
-                                FilterChip(
-                                    selected = showProgDesign,
-                                    onClick = { showProgDesign = true },
-                                    label = { Text("Progressed Design -88° (13)") },
-                                )
-                            }
+                            GroupedDropdownSelector(
+                                categoryLabel = "Progressed Planetary Side",
+                                selectedValue = showProgDesign,
+                                options = remember {
+                                    listOf(
+                                        DropdownOption(false, "Progressed Personality (13)", "Conscious birth-time progressed placements", testTag = "prog_side_personality"),
+                                        DropdownOption(true, "Progressed Design -88° (13)", "Unconscious solar-arc -88° progressed placements", testTag = "prog_side_design"),
+                                    )
+                                },
+                                onSelect = { showProgDesign = it },
+                                anchorTestTag = "prog_side_dropdown",
+                                leadingIcon = Icons.Outlined.Explore,
+                                compact = true,
+                            )
                         }
 
                         val progList = if (showProgDesign) prog.progressedChart.designActivations else prog.progressedChart.personalityActivations
@@ -464,16 +511,24 @@ fun CyclesAndSynastryScreen(
                                         Text("Export")
                                     }
                                 }
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    items(listOf(ZodiacFrame.DRACONIC_MEAN, ZodiacFrame.DRACONIC_TRUE, ZodiacFrame.SIDEREAL_FAGAN)) { frame ->
-                                        FilterChip(
-                                            selected = booleanTargetFrame == frame,
-                                            onClick = { booleanTargetFrame = frame },
-                                            label = { Text("${frame.shortLabel} (${frame.roleTitle.substringBefore(" ")})") },
-                                            modifier = Modifier.testTag("boolean_target_${frame.id}"),
-                                        )
-                                    }
-                                }
+                                GroupedDropdownSelector(
+                                    categoryLabel = "Target Consciousness Frame",
+                                    selectedValue = booleanTargetFrame,
+                                    options = remember {
+                                        listOf(ZodiacFrame.DRACONIC_MEAN, ZodiacFrame.DRACONIC_TRUE, ZodiacFrame.SIDEREAL_FAGAN).map { frame ->
+                                            DropdownOption(
+                                                value = frame,
+                                                label = "${frame.shortLabel} (${frame.roleTitle.substringBefore(" ")})",
+                                                subtitle = frame.roleTitle,
+                                                testTag = "boolean_target_${frame.id}",
+                                            )
+                                        }
+                                    },
+                                    onSelect = { booleanTargetFrame = it },
+                                    anchorTestTag = "boolean_frame_dropdown",
+                                    leadingIcon = Icons.Outlined.Layers,
+                                    compact = true,
+                                )
                                 Text(
                                     text = "${targetChart.zodiacFrame.label}: ${targetChart.type.name} · ${targetChart.authority.name} · ${targetChart.profile.code} · ${targetChart.definedChannels.size} ch",
                                     style = MaterialTheme.typography.labelLarge,
@@ -606,6 +661,134 @@ fun CyclesAndSynastryScreen(
                             }
                         }
 
+                        // Zodiac Sign Compatibility + VedAstro Ashtakoota 36-Point Match
+                        item {
+                            var synastryBundle by remember {
+                                mutableStateOf<Pair<ZodiacCompatibilityReport, AshtakootaMatchReport>?>(null)
+                            }
+                            LaunchedEffect(comp.primaryChart, comp.secondaryChart) {
+                                synastryBundle = withContext(Dispatchers.Default) {
+                                    val zc = DailyHoroscopeEngine.buildZodiacCompatibility(comp.primaryChart, comp.secondaryChart, context)
+                                    val ak = VedAstroExtensionsEngine.calculateAshtakootaMatch(comp.primaryChart, comp.secondaryChart, context)
+                                    zc to ak
+                                }
+                            }
+
+                            val pair = synastryBundle
+                            if (pair == null) {
+                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                            } else {
+                                val (zodiacCompat, ashtakoota) = pair
+                                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    // Horoscope_App Zodiac Compatibility Card
+                                    Card(
+                                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                        shape = MaterialTheme.shapes.large,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large)
+                                            .testTag("zodiac_compatibility_card"),
+                                    ) {
+                                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text("Zodiac Elemental & Venus–Mars Match", style = MaterialTheme.typography.titleMedium)
+                                                    Text(
+                                                        text = "${zodiacCompat.personASign} (Moon ${zodiacCompat.personAMoon}) × ${zodiacCompat.personBSign} (Moon ${zodiacCompat.personBMoon})",
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        color = MaterialTheme.colorScheme.primary,
+                                                    )
+                                                }
+                                                Text(
+                                                    text = "${zodiacCompat.compatibilityScore}%",
+                                                    style = MaterialTheme.typography.titleLarge,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                )
+                                            }
+                                            Text(zodiacCompat.compatibilityNarrative, style = MaterialTheme.typography.bodySmall)
+                                            zodiacCompat.categoryScores.forEach { cat ->
+                                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                                        Text(cat.category, style = MaterialTheme.typography.labelMedium)
+                                                        Text("${cat.score}%", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                                                    }
+                                                    LinearProgressIndicator(
+                                                        progress = { (cat.score / 100f).coerceIn(0.05f, 1f) },
+                                                        modifier = Modifier.fillMaxWidth().height(6.dp).clip(MaterialTheme.shapes.small),
+                                                    )
+                                                }
+                                            }
+                                            zodiacCompat.topCrossAspects.forEach { asp ->
+                                                Text("• $asp", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
+                                        }
+                                    }
+
+                                    // VedAstro 36-Point Ashtakoota Kundli Match Card
+                                    Card(
+                                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                        shape = MaterialTheme.shapes.large,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large)
+                                            .testTag("vedastro_ashtakoota_card"),
+                                    ) {
+                                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text("VedAstro 36-Point Ashtakoota Match", style = MaterialTheme.typography.titleMedium)
+                                                    Text(
+                                                        text = ashtakoota.tierLabel,
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        color = MaterialTheme.colorScheme.secondary,
+                                                    )
+                                                }
+                                                Text(
+                                                    text = "${"%.1f".format(ashtakoota.totalScore)} / 36",
+                                                    style = MaterialTheme.typography.titleLarge,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                )
+                                            }
+                                            Text("A: ${ashtakoota.personAMoon} · B: ${ashtakoota.personBMoon}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            ashtakoota.kootas.forEach { k ->
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .background(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.shapes.small)
+                                                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                ) {
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Text("${k.name} (${k.sanskritConcept})", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                                                        Text("${k.personAPillar} ↔ ${k.personBPillar} · ${k.verdict}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                    }
+                                                    Text(
+                                                        text = "${"%.1f".format(k.score)}/${k.maxScore.toInt()}",
+                                                        style = MaterialTheme.typography.labelLarge,
+                                                        color = MaterialTheme.colorScheme.primary,
+                                                        fontWeight = FontWeight.Bold,
+                                                    )
+                                                }
+                                            }
+                                            Text("${ashtakoota.manglikNoteA} · ${ashtakoota.manglikNoteB}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text(ashtakoota.doshaSummary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
                         val synthesis = ReadingContentEngine.buildCompositeSynthesis(comp)
                         items(synthesis) { (title, body) ->
                             Card(
@@ -653,7 +836,7 @@ fun CyclesAndSynastryScreen(
     }
 
     val activeChart = state.activeFrameChart ?: chart
-    if (activeChart != null) {
+    if (showInspectorSheet && activeChart != null) {
         state.inspectorTarget?.let { target ->
             MechanicInspectorSheet(
                 target = target,
@@ -733,15 +916,25 @@ private fun SynastryPartnerSelector(
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Partner Selection for Composite BodyGraph", style = MaterialTheme.typography.titleMedium)
             if (partnerOptions.isNotEmpty()) {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(partnerOptions, key = { it.id }) { chart ->
-                        FilterChip(
-                            selected = !useCustom && selectedPartnerId == chart.id,
-                            onClick = { onSelectSavedPartner(chart.id) },
-                            label = { Text(chart.name) },
-                        )
-                    }
-                }
+                val selectedValue = if (!useCustom && partnerOptions.any { it.id == selectedPartnerId }) selectedPartnerId!! else partnerOptions.first().id
+                GroupedDropdownSelector(
+                    categoryLabel = "Saved Chart Partner",
+                    selectedValue = selectedValue,
+                    options = remember(partnerOptions) {
+                        partnerOptions.map { sc ->
+                            DropdownOption(
+                                value = sc.id,
+                                label = sc.name,
+                                subtitle = "${sc.birthDate} · ${sc.placeLabel ?: sc.timezoneId}",
+                                testTag = "synastry_partner_${sc.id}",
+                            )
+                        }
+                    },
+                    onSelect = onSelectSavedPartner,
+                    anchorTestTag = "synastry_partner_dropdown",
+                    leadingIcon = Icons.Outlined.Person,
+                    compact = true,
+                )
             }
             Text("Or compare against custom birth data:", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

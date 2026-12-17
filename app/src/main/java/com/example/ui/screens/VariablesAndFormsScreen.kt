@@ -18,8 +18,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material.icons.outlined.Pets
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
@@ -28,11 +32,14 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,6 +68,9 @@ import com.example.engine.LineMechanicsEngine
 import com.example.engine.VariablesEngine
 import com.example.firebase.NodeCalculationMode
 import com.example.firebase.SavedChart
+import com.example.ui.components.DropdownOption
+import com.example.ui.components.GroupedDropdownSelector
+import com.example.ui.components.GroupedMultiDropdownSelector
 import java.time.Instant
 
 enum class VariablesFormsTab(val label: String) {
@@ -78,6 +88,7 @@ fun VariablesAndFormsSection(
     savedCharts: List<SavedChart>,
     initialTab: VariablesFormsTab = VariablesFormsTab.VARIABLES_PHS,
     transitInstant: Instant = Instant.now(),
+    showTabSelector: Boolean = true,
     onInspectGateNumber: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -91,15 +102,23 @@ fun VariablesAndFormsSection(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(VariablesFormsTab.entries) { entry ->
-                FilterChip(
-                    selected = tab == entry,
-                    onClick = { tab = entry },
-                    label = { Text(entry.label) },
-                    modifier = Modifier.testTag("vf_tab_${entry.name.lowercase()}"),
-                )
-            }
+        if (showTabSelector) {
+            GroupedDropdownSelector(
+                categoryLabel = "Variables & Forms View",
+                selectedValue = tab,
+                options = remember {
+                    listOf(
+                        DropdownOption(VariablesFormsTab.VARIABLES_PHS, VariablesFormsTab.VARIABLES_PHS.label, "4 Transformation Arrows & PHS Determination", "Cognition & PHS", "vf_tab_variables_phs"),
+                        DropdownOption(VariablesFormsTab.RAVE_PSYCH, VariablesFormsTab.RAVE_PSYCH.label, "Motivation, Transference, Perspective & Base", "Cognition & PHS", "vf_tab_rave_psych"),
+                        DropdownOption(VariablesFormsTab.LINES_384, VariablesFormsTab.LINES_384.label, "64 Gates, 384 Lines, Codons & Amino Acids", "Hexagram Matrix", "vf_tab_lines_384"),
+                        DropdownOption(VariablesFormsTab.DREAMRAVE, VariablesFormsTab.DREAMRAVE.label, "Nocturnal 5-Center Sleeping Matrix", "Forms & Auras", "vf_tab_dreamrave"),
+                        DropdownOption(VariablesFormsTab.PENTA_WA_FORMS, VariablesFormsTab.PENTA_WA_FORMS.label, "Penta, Wa & Design of Forms", "Forms & Auras", "vf_tab_penta_wa_forms"),
+                    )
+                },
+                onSelect = { tab = it },
+                anchorTestTag = "vf_tab_dropdown",
+                leadingIcon = Icons.Outlined.AutoAwesome,
+            )
         }
 
         when (tab) {
@@ -233,18 +252,27 @@ private fun PhsAndVariablesContent(
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("All 16 Variable Configurations", style = MaterialTheme.typography.titleLarge)
-                Text("Tap any configuration to compare its combined 4-arrow mechanics against your ${report.code}.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    all16.forEach { cfg ->
-                        val isYours = cfg.code == report.code
-                        FilterChip(
-                            selected = selectedConfigCode == cfg.code,
-                            onClick = { selectedConfigCode = cfg.code },
-                            label = { Text(if (isYours) "${cfg.code} ★" else cfg.code) },
-                            modifier = Modifier.testTag("var16_${cfg.code}"),
-                        )
-                    }
-                }
+                Text("Select any configuration from the dropdown to compare its combined 4-arrow mechanics against your ${report.code}.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                GroupedDropdownSelector(
+                    categoryLabel = "Compare 16 Variable Configurations",
+                    selectedValue = selectedConfigCode,
+                    options = remember(all16, report.code) {
+                        all16.map { cfg ->
+                            val isYours = cfg.code == report.code
+                            DropdownOption(
+                                value = cfg.code,
+                                label = if (isYours) "${cfg.code} ★ (Yours) — ${cfg.archetypeTitle}" else "${cfg.code} — ${cfg.archetypeTitle}",
+                                subtitle = cfg.strategicVsReceptiveRatio,
+                                category = cfg.strategicVsReceptiveRatio,
+                                testTag = "var16_${cfg.code}",
+                            )
+                        }
+                    },
+                    onSelect = { selectedConfigCode = it },
+                    anchorTestTag = "var16_dropdown",
+                    leadingIcon = Icons.Outlined.Explore,
+                    compact = true,
+                )
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -425,17 +453,28 @@ private fun LinesAndCodonsBrowser(
             Switch(checked = onlyChartGates, onCheckedChange = { onlyChartGates = it })
         }
 
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            items(matchingGates) { g ->
-                val active = chart.allActivatedGateNumbers.contains(g)
-                FilterChip(
-                    selected = selectedGate == g,
-                    onClick = { selectedGate = g },
-                    label = { Text(if (active) "G$g ★" else "G$g") },
-                    modifier = Modifier.testTag("gate_chip_$g"),
-                )
-            }
-        }
+        val dropdownGateValue = if (selectedGate in matchingGates) selectedGate else (matchingGates.firstOrNull() ?: selectedGate)
+        GroupedDropdownSelector(
+            categoryLabel = "Browse Gate & 6 Lines (${matchingGates.size} matching)",
+            selectedValue = dropdownGateValue,
+            options = remember(matchingGates, chart, constants) {
+                matchingGates.map { g ->
+                    val active = chart.allActivatedGateNumbers.contains(g)
+                    val meta = constants.gatesMeta[g]
+                    DropdownOption(
+                        value = g,
+                        label = "Gate $g${if (active) " ★" else ""} — ${meta?.name ?: "Hexagram $g"}",
+                        subtitle = meta?.keyword,
+                        category = if (active) "Active in Your Chart" else "All 64 Gates",
+                        testTag = "gate_chip_$g",
+                    )
+                }
+            },
+            onSelect = { selectedGate = it },
+            anchorTestTag = "gate_select_dropdown",
+            leadingIcon = Icons.AutoMirrored.Outlined.MenuBook,
+            compact = true,
+        )
 
         // Complete inspected gate + 6 lines + codon + fixing states
         Card(
@@ -619,7 +658,7 @@ private fun DreamRaveCanvas(
     activeChannels: Set<String>,
     activeGates: Set<Int>,
 ) {
-    val textMeasurer = rememberTextMeasurer()
+    val textMeasurer = rememberTextMeasurer(cacheSize = 32)
     val primaryColor = MaterialTheme.colorScheme.primary
     val tertiaryColor = MaterialTheme.colorScheme.tertiary
     val outlineColor = MaterialTheme.colorScheme.outline
@@ -634,6 +673,7 @@ private fun DreamRaveCanvas(
     ) {
         val w = size.width
         val h = size.height
+        if (w <= 24f || h <= 24f) return@Canvas
         val coords = mapOf(
             CenterId.THROAT to Offset(w * 0.50f, h * 0.16f),
             CenterId.G to Offset(w * 0.50f, h * 0.44f),
@@ -670,8 +710,8 @@ private fun DreamRaveCanvas(
 
         coords.forEach { (cid, pos) ->
             val defined = activeCenters.contains(cid)
-            val boxW = 74f
-            val boxH = 44f
+            val boxW = (w * 0.24f).coerceAtLeast(64f)
+            val boxH = (h * 0.14f).coerceAtLeast(38f)
             drawRoundRect(
                 color = if (defined) tertiaryColor.copy(alpha = 0.85f) else surfaceVar,
                 topLeft = Offset(pos.x - boxW / 2f, pos.y - boxH / 2f),
@@ -696,7 +736,7 @@ private fun DreamRaveCanvas(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PentaWaAndFormsContent(
+fun PentaWaAndFormsContent(
     chart: CalculatedChart,
     savedCharts: List<SavedChart>,
 ) {
@@ -707,35 +747,46 @@ private fun PentaWaAndFormsContent(
         mutableStateOf(savedCharts.take(4).map { it.id }.toSet())
     }
 
-    val participantCharts = remember(savedCharts, selectedMemberIds, chart) {
-        val chosen = savedCharts.filter { it.id in selectedMemberIds }
-        if (chosen.isEmpty()) listOf(chart) else chosen.map { sc ->
-            BodyGraphAnalyzer.calculateChart(
-                com.example.engine.BirthInput(
-                    name = sc.name,
-                    birthDate = sc.birthDate,
-                    birthTime = sc.birthTime,
-                    timezoneId = sc.timezoneId,
-                    utcOffsetMinutes = sc.utcOffsetMinutes.toInt(),
-                    uncertaintyMinutes = sc.uncertaintyMinutes.toInt(),
-                    nodeMode = NodeCalculationMode.fromWire(sc.nodeMode),
-                    placeLabel = sc.placeLabel,
-                    latitudeDeg = sc.latitudeDeg,
-                    longitudeDeg = sc.longitudeDeg,
-                ),
-                context,
-            )
+    var participantCharts by remember { mutableStateOf(listOf(chart)) }
+    LaunchedEffect(savedCharts, selectedMemberIds, chart) {
+        participantCharts = withContext(Dispatchers.Default) {
+            val chosen = savedCharts.filter { it.id in selectedMemberIds }
+            if (chosen.isEmpty()) listOf(chart) else chosen.mapNotNull { sc ->
+                runCatching {
+                    BodyGraphAnalyzer.calculateChart(
+                        com.example.engine.BirthInput(
+                            name = sc.name,
+                            birthDate = sc.birthDate,
+                            birthTime = sc.birthTime,
+                            timezoneId = sc.timezoneId,
+                            utcOffsetMinutes = sc.utcOffsetMinutes.toInt(),
+                            uncertaintyMinutes = sc.uncertaintyMinutes.toInt(),
+                            nodeMode = NodeCalculationMode.fromWire(sc.nodeMode),
+                            placeLabel = sc.placeLabel,
+                            latitudeDeg = sc.latitudeDeg,
+                            longitudeDeg = sc.longitudeDeg,
+                        ),
+                        context,
+                    )
+                }.getOrNull()
+            }.ifEmpty { listOf(chart) }
         }
     }
 
-    val pentaReport = remember(participantCharts, isBusinessBg5) {
-        GroupAndFormsEngine.analyzePenta(participantCharts, isBusinessBg5)
-    }
-    val waReport = remember(participantCharts, isBusinessBg5) {
-        GroupAndFormsEngine.analyzeWa(participantCharts, isBusinessBg5)
-    }
-    val formReport = remember(chart, selectedSpecies) {
-        GroupAndFormsEngine.analyzeForm(chart, selectedSpecies, context)
+    var pentaReport by remember { mutableStateOf(GroupAndFormsEngine.analyzePenta(listOf(chart), isBusinessBg5)) }
+    var waReport by remember { mutableStateOf(GroupAndFormsEngine.analyzeWa(listOf(chart), isBusinessBg5)) }
+    var formReport by remember { mutableStateOf(GroupAndFormsEngine.analyzeForm(chart, selectedSpecies, context)) }
+    LaunchedEffect(participantCharts, isBusinessBg5, chart, selectedSpecies) {
+        val (p, w, f) = withContext(Dispatchers.Default) {
+            Triple(
+                GroupAndFormsEngine.analyzePenta(participantCharts, isBusinessBg5),
+                GroupAndFormsEngine.analyzeWa(participantCharts, isBusinessBg5),
+                GroupAndFormsEngine.analyzeForm(chart, selectedSpecies, context),
+            )
+        }
+        pentaReport = p
+        waReport = w
+        formReport = f
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -748,31 +799,43 @@ private fun PentaWaAndFormsContent(
                 .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large),
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("${pentaReport.modeLabel} (${pentaReport.participantCount} auras)", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FilterChip(selected = !isBusinessBg5, onClick = { isBusinessBg5 = false }, label = { Text("Family") })
-                        FilterChip(selected = isBusinessBg5, onClick = { isBusinessBg5 = true }, label = { Text("BG5 Biz") })
-                    }
-                }
-                Text("Toggle participants in/out to watch trans-auric functional strength, skills, shadows & gaps shift:", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    savedCharts.forEach { sc ->
-                        val active = sc.id in selectedMemberIds
-                        FilterChip(
-                            selected = active,
-                            onClick = {
-                                selectedMemberIds = if (active && selectedMemberIds.size > 1) selectedMemberIds - sc.id else selectedMemberIds + sc.id
-                            },
-                            label = { Text(sc.name) },
-                            modifier = Modifier.testTag("penta_member_${sc.id}"),
+                Text("${pentaReport.modeLabel} (${pentaReport.participantCount} auras)", style = MaterialTheme.typography.titleLarge)
+                GroupedDropdownSelector(
+                    categoryLabel = "Penta & Wa Context",
+                    selectedValue = isBusinessBg5,
+                    options = remember {
+                        listOf(
+                            DropdownOption(false, "Family Penta", "Domestic & generational conditioning dynamics", testTag = "penta_mode_family"),
+                            DropdownOption(true, "BG5 Business Penta", "Small-team 3–5 aura functional skill gaps", testTag = "penta_mode_bg5"),
                         )
-                    }
-                }
+                    },
+                    onSelect = { isBusinessBg5 = it },
+                    anchorTestTag = "penta_mode_dropdown",
+                    leadingIcon = Icons.Outlined.Groups,
+                    compact = true,
+                )
+                Text("Select participants to watch trans-auric functional strength, skills, shadows & gaps shift:", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                GroupedMultiDropdownSelector(
+                    categoryLabel = "Penta Participants",
+                    summaryLabel = "${selectedMemberIds.size} of ${savedCharts.size} chart(s) active",
+                    selectedValues = selectedMemberIds,
+                    options = remember(savedCharts) {
+                        savedCharts.map { sc ->
+                            DropdownOption(
+                                value = sc.id,
+                                label = sc.name,
+                                subtitle = "${sc.birthDate} · ${sc.placeLabel ?: sc.timezoneId}",
+                                testTag = "penta_member_${sc.id}",
+                            )
+                        }
+                    },
+                    onToggle = { id ->
+                        val active = id in selectedMemberIds
+                        selectedMemberIds = if (active && selectedMemberIds.size > 1) selectedMemberIds - id else selectedMemberIds + id
+                    },
+                    anchorTestTag = "penta_members_dropdown",
+                    leadingIcon = Icons.Outlined.Groups,
+                )
 
                 Text(
                     "Functional Strength: ${pentaReport.functionalStrengthPercent}% (${pentaReport.activeSkillsCount}/6 complete channels · ${pentaReport.gapsCount} gaps)",
@@ -828,16 +891,24 @@ private fun PentaWaAndFormsContent(
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Design of Forms (Non-Human & Human Vehicles)", style = MaterialTheme.typography.titleLarge)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    DesignOfFormSpecies.entries.forEach { sp ->
-                        FilterChip(
-                            selected = selectedSpecies == sp,
-                            onClick = { selectedSpecies = sp },
-                            label = { Text(sp.label.substringBefore('(').trim()) },
-                            modifier = Modifier.testTag("form_species_${sp.name.lowercase()}"),
-                        )
-                    }
-                }
+                GroupedDropdownSelector(
+                    categoryLabel = "Vehicle / Form Species",
+                    selectedValue = selectedSpecies,
+                    options = remember {
+                        DesignOfFormSpecies.entries.map { sp ->
+                            DropdownOption(
+                                value = sp,
+                                label = sp.label,
+                                subtitle = sp.centerStructure,
+                                testTag = "form_species_${sp.name.lowercase()}",
+                            )
+                        }
+                    },
+                    onSelect = { selectedSpecies = it },
+                    anchorTestTag = "form_species_dropdown",
+                    leadingIcon = Icons.Outlined.Pets,
+                    compact = true,
+                )
                 Text("Structure: ${selectedSpecies.centerStructure}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                 Text(selectedSpecies.mechanicsSummary, style = MaterialTheme.typography.bodyMedium)
                 Text(formReport.diagnosticNote, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

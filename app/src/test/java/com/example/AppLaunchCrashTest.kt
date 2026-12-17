@@ -1,0 +1,259 @@
+package com.example
+
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextReplacement
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class AppLaunchCrashTest {
+
+    @get:Rule
+    val composeRule = createAndroidComposeRule<MainActivity>()
+
+    private fun pressBack() {
+        composeRule.runOnUiThread {
+            composeRule.activity.onBackPressedDispatcher.onBackPressed()
+        }
+    }
+
+    private fun selectDropdownOption(anchorTag: String, optionTag: String) {
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithTag(anchorTag).fetchSemanticsNodes().isNotEmpty()
+        }
+        runCatching { composeRule.onNodeWithTag(anchorTag).performScrollTo() }
+        composeRule.onNodeWithTag(anchorTag).performClick()
+        composeRule.waitForIdle()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithTag(optionTag).fetchSemanticsNodes().isNotEmpty()
+        }
+        runCatching { composeRule.onNodeWithTag(optionTag).performScrollTo() }
+        composeRule.onNodeWithTag(optionTag).performClick()
+        composeRule.waitForIdle()
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun launch_and_exercise_all_screens_and_dropdowns() {
+        composeRule.waitUntil(timeoutMillis = 15_000) {
+            composeRule.onAllNodesWithTag("bg_view_dropdown").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.waitForIdle()
+
+        // Exercise Zodiac Frame & BodyGraph Layer Filter dropdowns, then inspect canvas
+        val mainList = composeRule.onAllNodes(hasScrollToIndexAction())[0]
+        mainList.performScrollToNode(hasTestTag("zodiac_frame_dropdown"))
+        composeRule.waitForIdle()
+        selectDropdownOption("zodiac_frame_dropdown", "frame_chip_draconicMean")
+        selectDropdownOption("zodiac_frame_dropdown", "frame_chip_tropical")
+
+        mainList.performScrollToNode(hasTestTag("bg_layer_filter_dropdown"))
+        composeRule.waitForIdle()
+        selectDropdownOption("bg_layer_filter_dropdown", "bg_layer_filter_individual")
+        selectDropdownOption("bg_layer_filter_dropdown", "bg_layer_filter_all")
+
+        mainList.performScrollToNode(hasTestTag("bodygraph_canvas"))
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("bodygraph_canvas").performClick()
+        composeRule.waitForIdle()
+        pressBack()
+        composeRule.waitForIdle()
+
+        // Scroll to variable arrow D and tap it
+        mainList.performScrollToNode(hasTestTag("variable_arrow_D"))
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("variable_arrow_D").performClick()
+        composeRule.waitForIdle()
+        pressBack()
+        composeRule.waitForIdle()
+
+        // Exercise Edit Chart dialog
+        composeRule.onNodeWithTag("edit_chart_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("editor_birth_date").performTextReplacement("1988")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("editor_birth_date").performTextReplacement("1990-05-15")
+        composeRule.waitForIdle()
+        pressBack()
+        composeRule.waitForIdle()
+
+        // Switch across Core Mechanics, Readings & Cycles via the grouped BodyGraph Explorer Dropdown
+        listOf(
+            "bg_subtab_variables_phs",
+            "bg_subtab_rave_psych",
+            "bg_subtab_lines_384",
+            "bg_subtab_dreamrave",
+            "bg_subtab_penta_forms",
+            "bg_subtab_yijing",
+            "bg_subtab_taibu_bazi",
+            "readings_subtab_deep_maps",
+            "readings_subtab_lenses",
+            "readings_subtab_body_career",
+            "readings_subtab_horoscope",
+            "bg_subtab_gene_keys",
+            "cycles_subtab_transits",
+            "cycles_subtab_mandala_astro",
+            "cycles_subtab_progressions",
+            "cycles_subtab_astro_boolean",
+            "cycles_subtab_returns",
+            "bg_subtab_graph",
+        ).forEach { optionTag ->
+            selectDropdownOption("bg_view_dropdown", optionTag)
+        }
+
+        // Exercise Gene Keys & Golden Path sequence selector and YiJing line flipper
+        selectDropdownOption("bg_view_dropdown", "bg_subtab_gene_keys")
+        selectDropdownOption("gk_sequence_dropdown", "gk_seq_venus")
+        selectDropdownOption("gk_sequence_dropdown", "gk_seq_pearl")
+        selectDropdownOption("bg_view_dropdown", "bg_subtab_yijing")
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithTag("yijing_line_toggle_1").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("yijing_line_toggle_1").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithTag("yijing_reset_lines_btn").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("yijing_reset_lines_btn").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        // Exercise BaZi & Taibu Divination + Daily Horoscope
+        selectDropdownOption("bg_view_dropdown", "bg_subtab_taibu_bazi")
+        selectDropdownOption("taibu_mode_dropdown", "taibu_mode_meihua")
+        composeRule.onNodeWithTag("meihua_cast_now_btn").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        selectDropdownOption("taibu_mode_dropdown", "taibu_mode_liuren")
+        selectDropdownOption("bg_view_dropdown", "readings_subtab_horoscope")
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            composeRule.onAllNodesWithTag("horoscope_sign_dropdown").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("horoscope_sign_dropdown").performScrollTo()
+        selectDropdownOption("horoscope_sign_dropdown", "horoscope_sign_leo")
+
+        // Exercise Mandala & Astrology internal module dropdown + Hellenistic & ACG + Jyotish dropdowns
+        selectDropdownOption("bg_view_dropdown", "cycles_subtab_mandala_astro")
+        selectDropdownOption("mandala_astro_dropdown", "ma_tab_astro_wheel")
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            composeRule.onAllNodesWithTag("astro_hellenistic_dropdown").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("astro_hellenistic_dropdown").performScrollTo()
+        selectDropdownOption("astro_hellenistic_dropdown", "hellenistic_tab_dignities")
+        selectDropdownOption("astro_hellenistic_dropdown", "hellenistic_tab_profections")
+        selectDropdownOption("astro_hellenistic_dropdown", "hellenistic_tab_solar_arcs")
+        selectDropdownOption("astro_hellenistic_dropdown", "hellenistic_tab_fixed_stars")
+        selectDropdownOption("astro_hellenistic_dropdown", "hellenistic_tab_runes")
+
+        selectDropdownOption("mandala_astro_dropdown", "ma_tab_relocation_acg")
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            composeRule.onAllNodesWithTag("acg_planet_filter_dropdown").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("acg_planet_filter_dropdown").performScrollTo()
+        selectDropdownOption("acg_planet_filter_dropdown", "acg_filter_healing_nodes")
+        composeRule.onNodeWithTag("acg_line_ref_dropdown").performScrollTo()
+        selectDropdownOption("acg_line_ref_dropdown", "acg_ref_venus")
+
+        selectDropdownOption("mandala_astro_dropdown", "ma_tab_jyotish")
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            composeRule.onAllNodesWithTag("jyotish_view_dropdown").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("jyotish_view_dropdown").performScrollTo()
+        selectDropdownOption("jyotish_view_dropdown", "jyotish_mode_panchanga")
+        selectDropdownOption("jyotish_view_dropdown", "jyotish_mode_ashtakavarga")
+        selectDropdownOption("jyotish_view_dropdown", "jyotish_mode_dasha")
+
+        listOf(
+            "ma_tab_ephemeris_2027",
+            "ma_tab_rave_mandala",
+        ).forEach { maTag ->
+            selectDropdownOption("mandala_astro_dropdown", maTag)
+        }
+        pressBack()
+        composeRule.waitForIdle()
+
+        // Switch to RESONANCE top tab (swapped from Readings) and exercise Resonance dropdown
+        composeRule.onNodeWithTag("nav_tab_resonance").performClick()
+        composeRule.waitForIdle()
+        selectDropdownOption("resonance_mode_dropdown", "res_tab_opportunity")
+        composeRule.onNodeWithTag("opp_discover_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithTag("opp_share_button").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("opp_share_button").performScrollTo()
+        composeRule.waitForIdle()
+        selectDropdownOption("opp_outreach_dropdown", "opp_outreach_linkedin_dm")
+
+        selectDropdownOption("resonance_mode_dropdown", "res_tab_social")
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithTag("social_post_input").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("social_post_input").performScrollTo().performTextReplacement("Testing live circle update")
+        composeRule.onNodeWithTag("social_publish_post_btn").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        selectDropdownOption("social_submode_dropdown", "social_sub_channels")
+        selectDropdownOption("social_submode_dropdown", "social_sub_dm")
+
+        selectDropdownOption("resonance_mode_dropdown", "res_tab_synastry")
+        selectDropdownOption("resonance_mode_dropdown", "res_tab_penta")
+        selectDropdownOption("resonance_mode_dropdown", "res_tab_directory")
+
+        // Switch to SCIENCE top tab (swapped from Cycles) and exercise Science Lab + AutoMind 1.6 dropdown
+        composeRule.onNodeWithTag("nav_tab_science").performClick()
+        composeRule.waitForIdle()
+        selectDropdownOption("science_mode_dropdown", "science_tab_matter_lab")
+        composeRule.onNodeWithTag("matter_search_button").performClick()
+        composeRule.waitForIdle()
+
+        selectDropdownOption("science_mode_dropdown", "science_tab_automind_search")
+        composeRule.onNodeWithTag("automind_bm25_button").performClick()
+        composeRule.waitForIdle()
+
+        selectDropdownOption("science_mode_dropdown", "science_tab_neuroweaver")
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithTag("neuroweaver_weave_btn").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("neuroweaver_weave_btn").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        selectDropdownOption("science_mode_dropdown", "science_tab_beer_prob")
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithTag("beer_option_1").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("beer_option_1").performScrollTo().performClick()
+        composeRule.onNodeWithTag("beer_run_sim_btn").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        selectDropdownOption("science_mode_dropdown", "science_tab_decision_cabinet")
+        selectDropdownOption("science_mode_dropdown", "science_tab_cultivation_stellar")
+        selectDropdownOption("science_mode_dropdown", "science_tab_trackers_pdf")
+        selectDropdownOption("science_mode_dropdown", "science_tab_lab")
+
+        // AI Consultant dropdown modes & message send
+        composeRule.onNodeWithTag("nav_tab_ai_consultant").performClick()
+        composeRule.waitForIdle()
+        listOf(
+            "consultant_mode_life_coach",
+            "consultant_mode_mimo_interview",
+            "consultant_mode_choice_assistant",
+            "consultant_mode_chart_reader",
+        ).forEach { modeTag ->
+            selectDropdownOption("consultant_mode_dropdown", modeTag)
+        }
+        composeRule.onNodeWithTag("consultant_message_input").performTextReplacement("Compare Tropical and Draconic Mean")
+        composeRule.onNodeWithTag("consultant_send_button").performClick()
+        composeRule.waitForIdle()
+    }
+}

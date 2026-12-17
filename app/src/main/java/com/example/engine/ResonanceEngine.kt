@@ -46,10 +46,11 @@ object ResonanceEngine {
         seekingSupport: String,
         openForExchange: Boolean = true,
     ): ResonanceBeacon {
-        val pSun = tropicalChart.personalityActivations.first { it.body == PlanetBody.SUN }
-        val pEarth = tropicalChart.personalityActivations.first { it.body == PlanetBody.EARTH }
-        val dSun = tropicalChart.designActivations.first { it.body == PlanetBody.SUN }
-        val dEarth = tropicalChart.designActivations.first { it.body == PlanetBody.EARTH }
+        val pSun = tropicalChart.personalityActivations.firstOrNull { it.body == PlanetBody.SUN }
+            ?: tropicalChart.personalityActivations.first()
+        val pEarth = tropicalChart.personalityActivations.firstOrNull { it.body == PlanetBody.EARTH } ?: pSun
+        val dSun = tropicalChart.designActivations.firstOrNull { it.body == PlanetBody.SUN } ?: pSun
+        val dEarth = tropicalChart.designActivations.firstOrNull { it.body == PlanetBody.EARTH } ?: dSun
 
         val dracMeanSun = allFrameCharts[ZodiacFrame.DRACONIC_MEAN]
             ?.personalityActivations?.firstOrNull { it.body == PlanetBody.SUN }?.gate ?: pSun.gate

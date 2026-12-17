@@ -143,11 +143,22 @@ data class CityAcgResonance(
     val closestDistanceDeg: Double,
 )
 
+data class ExtraAcgLines(
+    val id: String,
+    val displayName: String,
+    val symbol: String,
+    val mcLonDeg: Double,
+    val icLonDeg: Double,
+    val ascCurve: List<Pair<Double, Double>>,
+    val dscCurve: List<Pair<Double, Double>>,
+)
+
 data class AstrocartographyReport(
     val birthUtcIso: String,
     val gastDeg: Double,
     val planetaryLines: List<PlanetaryAcgLines>,
     val cityResonances: List<CityAcgResonance>,
+    val extraLines: List<ExtraAcgLines> = emptyList(),
 )
 
 data class JyotishPlacement(
@@ -358,6 +369,7 @@ object AstrologyEngine {
     }
 
     fun houseNumberForLongitude(lonDeg: Double, cusps: List<Double>): Int {
+        if (cusps.size < 12) return 1
         val norm = EphemerisEngine.mod360(lonDeg)
         for (i in 0 until 12) {
             val start = cusps[i]
@@ -432,17 +444,23 @@ object AstrologyEngine {
         val ic = EphemerisEngine.mod360(mc + 180.0)
         val vtx = EphemerisEngine.mod360(tropVtx - frameOffset)
 
-        val sunAct = chart.personalityActivations.first { it.body == PlanetBody.SUN }
-        val moonAct = chart.personalityActivations.first { it.body == PlanetBody.MOON }
-        val sunHouse = houseNumberForLongitude(sunAct.lonDeg, cusps)
+        val sunAct = chart.personalityActivations.firstOrNull { it.body == PlanetBody.SUN }
+            ?: chart.personalityActivations.firstOrNull()
+        val moonAct = chart.personalityActivations.firstOrNull { it.body == PlanetBody.MOON }
+            ?: sunAct
+        val sunLonDeg = sunAct?.lonDeg ?: 0.0
+        val moonLonDeg = moonAct?.lonDeg ?: 0.0
+        val sunHouse = houseNumberForLongitude(sunLonDeg, cusps)
         val isDay = sunHouse in 7..12
         val pof = if (isDay) {
-            EphemerisEngine.mod360(asc + moonAct.lonDeg - sunAct.lonDeg)
+            EphemerisEngine.mod360(asc + moonLonDeg - sunLonDeg)
         } else {
-            EphemerisEngine.mod360(asc + sunAct.lonDeg - moonAct.lonDeg)
+            EphemerisEngine.mod360(asc + sunLonDeg - moonLonDeg)
         }
 
-        val chironRaw = EphemerisEngine.chironLongitudeDeg(java.time.Instant.parse(chart.birthUtcIso).toEpochMilli(), context)
+        val birthMs = runCatching { java.time.Instant.parse(chart.birthUtcIso).toEpochMilli() }
+            .getOrElse { EphemerisEngine.julianDayToUnixMs(jd) }
+        val chironRaw = EphemerisEngine.chironLongitudeDeg(birthMs, context)
         val chiron = chironRaw?.let { EphemerisEngine.mod360(it - frameOffset) }
         val meanLilith = EphemerisEngine.mod360(EphemerisEngine.lilithMeanLongitudeDeg(jd) - frameOffset)
         val trueLilith = EphemerisEngine.mod360(EphemerisEngine.lilithTrueLongitudeDeg(jd) - frameOffset)
@@ -633,49 +651,68 @@ object AstrologyEngine {
             PlanetBody.URANUS, PlanetBody.NEPTUNE, PlanetBody.PLUTO,
         )
 
-        val lats = listOf(-60.0, -45.0, -30.0, -15.0, 0.0, 15.0, 30.0, 45.0, 60.0)
-        val lines = acgBodies.map { body ->
-            val tropLon = EphemerisEngine.bodyLongitudeDeg(body, jd, chart.input.nodeMode, context)
+        val lats = (-64..64 step 4).map { it.toDouble() }
+
+        fun buildCurvesForTropLon(tropLon: Double): Triple<Double, Double, Pair<List<Pair<Double, Double>>, List<Pair<Double, Double>>>> {
             val (ra, dec) = EphemerisEngine.eclipticToEquatorialDeg(tropLon, 0.0, eps)
             val mcLon = mod180Signed(ra - gast)
             val icLon = mod180Signed(mcLon + 180.0)
-
             val ascCurve = mutableListOf<Pair<Double, Double>>()
             val dscCurve = mutableListOf<Pair<Double, Double>>()
             val tanDec = tan(dec * DEG)
             for (lat in lats) {
                 val arg = (-tan(lat * DEG) * tanDec).coerceIn(-0.9999, 0.9999)
-                val haRad = kotlin.math.acos(arg) // diurnal semi-arc 0..pi
-                val haDeg = haRad / DEG
-                // Horizon crossing: LST = RA - haDeg (rising / ASC) or RA + haDeg (setting / DSC)
-                val ascGeoLon = mod180Signed(ra - haDeg - gast)
-                val dscGeoLon = mod180Signed(ra + haDeg - gast)
-                ascCurve += lat to ascGeoLon
-                dscCurve += lat to dscGeoLon
+                val haDeg = kotlin.math.acos(arg) / DEG
+                ascCurve += lat to mod180Signed(ra - haDeg - gast)
+                dscCurve += lat to mod180Signed(ra + haDeg - gast)
             }
-            PlanetaryAcgLines(body, mcLon, icLon, ascCurve, dscCurve)
+            return Triple(mcLon, icLon, ascCurve to dscCurve)
+        }
+
+        val lines = acgBodies.map { body ->
+            val tropLon = EphemerisEngine.bodyLongitudeDeg(body, jd, chart.input.nodeMode, context)
+            val (mcLon, icLon, curves) = buildCurvesForTropLon(tropLon)
+            PlanetaryAcgLines(body, mcLon, icLon, curves.first, curves.second)
+        }
+
+        val birthMs = runCatching { java.time.Instant.parse(chart.birthUtcIso).toEpochMilli() }
+            .getOrElse { EphemerisEngine.julianDayToUnixMs(jd) }
+        val chironTropLon = EphemerisEngine.chironLongitudeDeg(birthMs, context)
+        val nnTropLon = EphemerisEngine.bodyLongitudeDeg(PlanetBody.NORTH_NODE, jd, chart.input.nodeMode, context)
+        val extraLines = buildList {
+            if (chironTropLon != null) {
+                val (mcLon, icLon, curves) = buildCurvesForTropLon(chironTropLon)
+                add(ExtraAcgLines("chiron", "Chiron", "⚷", mcLon, icLon, curves.first, curves.second))
+            }
+            val (mcLon, icLon, curves) = buildCurvesForTropLon(nnTropLon)
+            add(ExtraAcgLines("north_node", "North Node", "☊", mcLon, icLon, curves.first, curves.second))
         }
 
         val cityHits = CITY_PRESETS.map { city ->
             val hits = mutableListOf<Pair<Double, String>>()
-            lines.forEach { pl ->
-                val dMc = abs(mod180Signed(city.longitudeDeg - pl.mcLonDeg))
-                val dIc = abs(mod180Signed(city.longitudeDeg - pl.icLonDeg))
-                if (dMc <= 5.0) hits += dMc to "${pl.body.symbol} ${pl.body.displayName} MC (${"%.1f".format(dMc)}°)"
-                if (dIc <= 5.0) hits += dIc to "${pl.body.symbol} ${pl.body.displayName} IC (${"%.1f".format(dIc)}°)"
-                // Interpolate Asc/Dsc at city latitude
-                val tropLon = EphemerisEngine.bodyLongitudeDeg(pl.body, jd, chart.input.nodeMode, context)
+            fun checkCityHit(symbol: String, name: String, mcLon: Double, icLon: Double, tropLon: Double) {
+                val dMc = abs(mod180Signed(city.longitudeDeg - mcLon))
+                val dIc = abs(mod180Signed(city.longitudeDeg - icLon))
+                if (dMc <= 5.0) hits += dMc to "$symbol $name MC (${"%.1f".format(dMc)}°)"
+                if (dIc <= 5.0) hits += dIc to "$symbol $name IC (${"%.1f".format(dIc)}°)"
                 val (ra, dec) = EphemerisEngine.eclipticToEquatorialDeg(tropLon, 0.0, eps)
                 val arg = (-tan(city.latitudeDeg * DEG) * tan(dec * DEG))
                 if (abs(arg) <= 1.0) {
                     val haDeg = kotlin.math.acos(arg) / DEG
-                    val ascLonAtLat = mod180Signed(ra - haDeg - gast)
-                    val dscLonAtLat = mod180Signed(ra + haDeg - gast)
-                    val dAsc = abs(mod180Signed(city.longitudeDeg - ascLonAtLat))
-                    val dDsc = abs(mod180Signed(city.longitudeDeg - dscLonAtLat))
-                    if (dAsc <= 5.0) hits += dAsc to "${pl.body.symbol} ${pl.body.displayName} ASC (${"%.1f".format(dAsc)}°)"
-                    if (dDsc <= 5.0) hits += dDsc to "${pl.body.symbol} ${pl.body.displayName} DSC (${"%.1f".format(dDsc)}°)"
+                    val dAsc = abs(mod180Signed(city.longitudeDeg - mod180Signed(ra - haDeg - gast)))
+                    val dDsc = abs(mod180Signed(city.longitudeDeg - mod180Signed(ra + haDeg - gast)))
+                    if (dAsc <= 5.0) hits += dAsc to "$symbol $name ASC (${"%.1f".format(dAsc)}°)"
+                    if (dDsc <= 5.0) hits += dDsc to "$symbol $name DSC (${"%.1f".format(dDsc)}°)"
                 }
+            }
+
+            lines.forEach { pl ->
+                val tropLon = EphemerisEngine.bodyLongitudeDeg(pl.body, jd, chart.input.nodeMode, context)
+                checkCityHit(pl.body.symbol, pl.body.displayName, pl.mcLonDeg, pl.icLonDeg, tropLon)
+            }
+            extraLines.forEach { ex ->
+                val lon = if (ex.id == "chiron") chironTropLon else nnTropLon
+                if (lon != null) checkCityHit(ex.symbol, ex.displayName, ex.mcLonDeg, ex.icLonDeg, lon)
             }
             val sorted = hits.sortedBy { it.first }
             CityAcgResonance(
@@ -685,7 +722,7 @@ object AstrologyEngine {
             )
         }.sortedBy { it.closestDistanceDeg }
 
-        return AstrocartographyReport(chart.birthUtcIso, gast, lines, cityHits)
+        return AstrocartographyReport(chart.birthUtcIso, gast, lines, cityHits, extraLines)
     }
 
     // -------------------------------------------------------------------------
@@ -776,7 +813,7 @@ object AstrologyEngine {
             }
         }
 
-        val moonPlace = placements.first { it.symbol == PlanetBody.MOON.symbol }
+        val moonPlace = placements.firstOrNull { it.symbol == PlanetBody.MOON.symbol } ?: placements.first()
         val moonSidLon = moonPlace.lahiriLonDeg
         val span = 360.0 / 27.0
         val moonNakIdx = (floor(moonSidLon / span).toInt()).coerceIn(0, 26)

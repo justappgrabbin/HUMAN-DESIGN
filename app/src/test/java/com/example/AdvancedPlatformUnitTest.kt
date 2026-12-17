@@ -20,7 +20,14 @@ import com.example.engine.PlanetBody
 import com.example.engine.ProgrammableMatterEngine
 import com.example.engine.VariablesEngine
 import com.example.engine.ZodiacFrame
+import com.example.firebase.AiConsultationRequest
+import com.example.firebase.ConsultationMessage
+import com.example.firebase.LocalSynthesisAiRepository
 import com.example.firebase.NodeCalculationMode
+import com.example.firebase.StudyReferenceDoc
+import com.example.ui.viewmodel.ConsultantMode
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -261,5 +268,78 @@ class AdvancedPlatformUnitTest {
         )
         assertEquals(3, dMap.advisorNotes.size)
         assertTrue(dMap.neutralNextExperiment.contains("A/B Test"))
+    }
+
+    @Test
+    fun local_synthesis_consultant_and_30day_ephemeris() = runBlocking {
+        val trop = BodyGraphAnalyzer.calculateChartInFrame(sampleInput(), ZodiacFrame.TROPICAL, context = null)
+        val fagan = BodyGraphAnalyzer.calculateChartInFrame(sampleInput(), ZodiacFrame.SIDEREAL_FAGAN, context = null)
+        val drac = BodyGraphAnalyzer.calculateChartInFrame(sampleInput(), ZodiacFrame.DRACONIC_MEAN, context = null)
+
+        val repo = LocalSynthesisAiRepository(appContext = null)
+        assertFalse(repo.isPlaceholderMode)
+
+        val gateNum = trop.personalityActivations.first().gate
+        val attached = StudyReferenceDoc(
+            id = "doc_1",
+            title = "Embodied Clarity Notes",
+            mimeType = "text/plain",
+            storedFileName = "doc_1.txt",
+            textContent = "Somatic clarity emerges after sleeping on an emotional wave rather than rushing.",
+            byteSize = 84L,
+            enabled = true,
+            addedAtMs = 1_700_000_000_000L,
+        )
+        val req = AiConsultationRequest(
+            mode = ConsultantMode.CHART_READER,
+            chart = trop,
+            frameCharts = mapOf(
+                ZodiacFrame.TROPICAL to trop,
+                ZodiacFrame.SIDEREAL_FAGAN to fagan,
+                ZodiacFrame.DRACONIC_MEAN to drac,
+            ),
+            progression = null,
+            activeManual = null,
+            claims = emptyList(),
+            history = emptyList(),
+            userMessage = "Inspect Gate $gateNum and compare Tropical vs Fagan and Draconic Mean with sleep clarity",
+            attachedDocTitles = listOf(attached.title),
+            attachedDocs = listOf(attached),
+        )
+        val reply = repo.streamConsultation(req).first()
+        assertFalse(reply.contains("Sample Response", ignoreCase = true))
+        assertFalse(reply.contains("requires Firebase", ignoreCase = true))
+        assertTrue(reply.contains("Gate $gateNum"))
+        assertTrue(reply.contains("Tropical"))
+        assertTrue(reply.contains("Embodied Clarity Notes"))
+
+        val mimoTurn2 = repo.streamConsultation(
+            req.copy(
+                mode = ConsultantMode.MIMO_INTERVIEW,
+                history = listOf(
+                    ConsultationMessage(id = "m1", role = "user", content = "I feel scattered about next career step"),
+                    ConsultationMessage(id = "m2", role = "assistant", content = "Let's test one observation"),
+                ),
+                userMessage = "More energy in small team design sprints",
+            ),
+        ).first()
+        assertTrue(mimoTurn2.contains("Stage 2"))
+
+        val manual = repo.synthesizeSelfManual(
+            chart = trop,
+            nextVersion = 2,
+            transcript = "USER: I need sustainable focus and quiet environment",
+        )
+        assertFalse(manual.valueHierarchy.contains("Sample Draft", ignoreCase = true))
+        assertTrue(manual.fullMarkdown.contains("Operating Manual") || manual.fullMarkdown.contains("Self-Manual"))
+
+        val ext30 = CyclesAndEphemerisEngine.computeExtendedCycles(
+            natalChart = trop,
+            referenceYear = 2026,
+            referenceInstant = Instant.parse("2026-06-15T12:00:00Z"),
+            context = null,
+            transitionDays = 30,
+        )
+        assertTrue(ext30.ephemerisTransitions.size > 10)
     }
 }

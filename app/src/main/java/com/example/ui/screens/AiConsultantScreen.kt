@@ -71,6 +71,8 @@ import com.example.engine.CalculatedChart
 import com.example.firebase.LabFrameCategory
 import com.example.firebase.SelfManualProfile
 import com.example.firebase.StudyLibraryStore
+import com.example.ui.components.DropdownOption
+import com.example.ui.components.GroupedDropdownSelector
 import com.example.ui.viewmodel.AiConsultantUiState
 import com.example.ui.viewmodel.AiStreamState
 import com.example.ui.viewmodel.ConsultantMode
@@ -170,33 +172,36 @@ fun AiConsultantScreen(
                 }
             }
 
-            // Mode selector chips
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(ConsultantMode.entries) { mode ->
-                    FilterChip(
-                        selected = state.mode == mode,
-                        onClick = { onSelectMode(mode) },
-                        label = { Text(mode.label, maxLines = 1) },
-                        modifier = Modifier.testTag("consultant_mode_${mode.name.lowercase()}"),
+            GroupedDropdownSelector(
+                categoryLabel = "Consultant Synthesis Mode",
+                selectedValue = state.mode,
+                options = remember {
+                    listOf(
+                        DropdownOption(ConsultantMode.CHART_READER, ConsultantMode.CHART_READER.label, "Compare Tropical, Draconic & Fagan mechanics", "Chart Intelligence", "consultant_mode_chart_reader"),
+                        DropdownOption(ConsultantMode.LIFE_COACH, ConsultantMode.LIFE_COACH.label, "Applied Authority coaching & falsifiable claims", "Coaching & Inquiry", "consultant_mode_life_coach"),
+                        DropdownOption(ConsultantMode.MIMO_INTERVIEW, ConsultantMode.MIMO_INTERVIEW.label, "Distill your lived self-manual & resonance profile", "Coaching & Inquiry", "consultant_mode_mimo_interview"),
+                        DropdownOption(ConsultantMode.CHOICE_ASSISTANT, ConsultantMode.CHOICE_ASSISTANT.label, "Compare Option A vs Option B through your Authority", "Decision Support", "consultant_mode_choice_assistant"),
                     )
-                }
-            }
+                },
+                onSelect = onSelectMode,
+                anchorTestTag = "consultant_mode_dropdown",
+                leadingIcon = Icons.Outlined.AutoAwesome,
+                compact = true,
+            )
 
-            if (state.isAiPlaceholderMode) {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
-                    shape = MaterialTheme.shapes.medium,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("ai_firebase_required_notice"),
-                ) {
-                    Text(
-                        text = "Sample AI Mode: Live Gemini consultant, interview, and synthesis responses require Firebase. Enable Firebase to connect live AI.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    )
-                }
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                shape = MaterialTheme.shapes.small,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("ai_local_engine_notice"),
+            ) {
+                Text(
+                    text = "Local Mechanical & Corpus Synthesis · Grounded in ${chart.zodiacFrame.label}, 384-line catalog, 488 research excerpts & $enabledDocCount enabled Study doc(s).",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                )
             }
 
             // Study Library & Book Grounding Card
@@ -255,9 +260,11 @@ fun AiConsultantScreen(
                         ) {
                             OutlinedButton(
                                 onClick = {
-                                    docPickerLauncher.launch(
-                                        arrayOf("application/pdf", "text/plain", "text/markdown", "text/*")
-                                    )
+                                    runCatching {
+                                        docPickerLauncher.launch(
+                                            arrayOf("application/pdf", "text/plain", "text/markdown", "text/*")
+                                        )
+                                    }
                                 },
                                 modifier = Modifier.testTag("import_study_doc_button"),
                             ) {
@@ -708,7 +715,9 @@ fun AiConsultantScreen(
                             putExtra(Intent.EXTRA_SUBJECT, manual.title)
                             putExtra(Intent.EXTRA_TEXT, manual.fullMarkdown)
                         }
-                        context.startActivity(Intent.createChooser(sendIntent, "Export Personal Self-Manual"))
+                        runCatching {
+                            context.startActivity(Intent.createChooser(sendIntent, "Export Personal Self-Manual"))
+                        }
                     }) {
                         Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.size(4.dp))

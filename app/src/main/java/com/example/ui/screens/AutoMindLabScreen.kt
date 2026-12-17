@@ -7,6 +7,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -17,8 +18,15 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.CompareArrows
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Psychology
+import androidx.compose.material.icons.outlined.Science
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -29,17 +37,21 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -52,18 +64,25 @@ import com.example.engine.CalculatedChart
 import com.example.engine.CultivationLayer
 import com.example.engine.CyclesAndEphemerisEngine
 import com.example.engine.DecisionAndCultivationEngine
+import com.example.engine.DreamRaveEngine
+import com.example.engine.MatterSimParams
+import com.example.engine.MatterSimulationResult
 import com.example.engine.PdfReportExporter
 import com.example.engine.ProgrammableMatterEngine
-import com.example.engine.MatterSimParams
 import com.example.engine.SourceCitationEngine
 import com.example.engine.VariablesEngine
-import com.example.engine.DreamRaveEngine
 import com.example.firebase.CultivationProfile
 import com.example.firebase.NodeCalculationMode
 import com.example.firebase.Resonance16Snapshot
 import com.example.firebase.Resonance16Store
 import com.example.firebase.SavedChart
 import com.example.firebase.StudyReferenceDoc
+import com.example.ui.components.DropdownOption
+import com.example.ui.components.GroupedDropdownSelector
+import com.example.ui.components.GroupedMultiDropdownSelector
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.Instant
 
 enum class WorkbenchMode(val label: String) {
@@ -93,16 +112,22 @@ fun AutoMindWorkbenchSection(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(WorkbenchMode.entries) { m ->
-                FilterChip(
-                    selected = mode == m,
-                    onClick = { mode = m },
-                    label = { Text(m.label) },
-                    modifier = Modifier.testTag("wb_tab_${m.name.lowercase()}"),
+        GroupedDropdownSelector(
+            categoryLabel = "Science & 1.6 Workbench",
+            selectedValue = mode,
+            options = remember {
+                listOf(
+                    DropdownOption(WorkbenchMode.TRACKERS_PDF, WorkbenchMode.TRACKERS_PDF.label, "28.5-Day Lunar, Wave, PHS & PDF Export", "Self-Science & Logs", "wb_tab_trackers_pdf"),
+                    DropdownOption(WorkbenchMode.MATTER_LAB, WorkbenchMode.MATTER_LAB.label, "576-Particle Langevin 24×24 Simulation & Search", "AutoMind 1.6 Engines", "wb_tab_matter_lab"),
+                    DropdownOption(WorkbenchMode.AUTOMIND_SEARCH, WorkbenchMode.AUTOMIND_SEARCH.label, "338 Papers + 150 Techniques BM25 & 6D Search", "AutoMind 1.6 Engines", "wb_tab_automind_search"),
+                    DropdownOption(WorkbenchMode.DECISION_CABINET, WorkbenchMode.DECISION_CABINET.label, "Multi-Advisor Deliberation & Outcome Audit", "AutoMind 1.6 Engines", "wb_tab_decision_cabinet"),
+                    DropdownOption(WorkbenchMode.CULTIVATION_STELLAR, WorkbenchMode.CULTIVATION_STELLAR.label, "6-Layer MyLife OS & 7-System Stellar Provenance", "AutoMind 1.6 Engines", "wb_tab_cultivation_stellar"),
                 )
-            }
-        }
+            },
+            onSelect = { mode = it },
+            anchorTestTag = "wb_mode_dropdown",
+            leadingIcon = Icons.Outlined.Science,
+        )
 
         when (mode) {
             WorkbenchMode.TRACKERS_PDF -> TrackersCompareAndPdfContent(
@@ -136,7 +161,7 @@ fun AutoMindWorkbenchSection(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TrackersCompareAndPdfContent(
+fun TrackersCompareAndPdfContent(
     chart: CalculatedChart,
     chartId: String,
     savedCharts: List<SavedChart>,
@@ -146,22 +171,28 @@ private fun TrackersCompareAndPdfContent(
     onShowMessage: (String) -> Unit,
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
     val pdfLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/pdf"),
     ) { uri ->
         if (uri != null) {
-            runCatching {
-                val astro = AstrologyEngine.buildWheelReport(chart, context = context)
-                val vars = VariablesEngine.buildReport(chart)
-                val dr = DreamRaveEngine.analyzeChart(chart, context = context)
-                context.contentResolver.openOutputStream(uri)?.use { out ->
-                    PdfReportExporter.writeChartPdf(chart, astro, vars, dr, context, out)
+            scope.launch {
+                val res = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val astro = AstrologyEngine.buildWheelReport(chart, context = context)
+                        val vars = VariablesEngine.buildReport(chart)
+                        val dr = DreamRaveEngine.analyzeChart(chart, context = context)
+                        context.contentResolver.openOutputStream(uri)?.use { out ->
+                            PdfReportExporter.writeChartPdf(chart, astro, vars, dr, context, out)
+                        } ?: error("Unable to open destination file.")
+                    }
                 }
-            }.onSuccess {
-                onShowMessage("Printable PDF Report saved.")
-            }.onFailure { err ->
-                onShowMessage(err.localizedMessage ?: "PDF export failed.")
+                res.onSuccess {
+                    onShowMessage("Printable PDF Report saved.")
+                }.onFailure { err ->
+                    onShowMessage(err.localizedMessage ?: "PDF export failed.")
+                }
             }
         }
     }
@@ -175,23 +206,31 @@ private fun TrackersCompareAndPdfContent(
             it.name.lowercase().contains(q) || (it.placeLabel ?: "").lowercase().contains(q)
         }
     }
-    val compareChart = remember(compareId, savedCharts) {
-        savedCharts.firstOrNull { it.id == compareId }?.let { sc ->
-            BodyGraphAnalyzer.calculateChart(
-                BirthInput(
-                    name = sc.name,
-                    birthDate = sc.birthDate,
-                    birthTime = sc.birthTime,
-                    timezoneId = sc.timezoneId,
-                    utcOffsetMinutes = sc.utcOffsetMinutes.toInt(),
-                    uncertaintyMinutes = sc.uncertaintyMinutes.toInt(),
-                    nodeMode = NodeCalculationMode.fromWire(sc.nodeMode),
-                    placeLabel = sc.placeLabel,
-                    latitudeDeg = sc.latitudeDeg,
-                    longitudeDeg = sc.longitudeDeg,
-                ),
-                context,
-            )
+    var compareChart by remember { mutableStateOf<CalculatedChart?>(null) }
+    LaunchedEffect(compareId, savedCharts) {
+        val target = savedCharts.firstOrNull { it.id == compareId }
+        compareChart = if (target == null) {
+            null
+        } else {
+            withContext(Dispatchers.Default) {
+                runCatching {
+                    BodyGraphAnalyzer.calculateChart(
+                        BirthInput(
+                            name = target.name,
+                            birthDate = target.birthDate,
+                            birthTime = target.birthTime,
+                            timezoneId = target.timezoneId,
+                            utcOffsetMinutes = target.utcOffsetMinutes.toInt(),
+                            uncertaintyMinutes = target.uncertaintyMinutes.toInt(),
+                            nodeMode = NodeCalculationMode.fromWire(target.nodeMode),
+                            placeLabel = target.placeLabel,
+                            latitudeDeg = target.latitudeDeg,
+                            longitudeDeg = target.longitudeDeg,
+                        ),
+                        context,
+                    )
+                }.getOrNull()
+            }
         }
     }
 
@@ -206,7 +245,13 @@ private fun TrackersCompareAndPdfContent(
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("Printable PDF Report & Chart Library", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
                 Button(
-                    onClick = { pdfLauncher.launch("${chart.input.name.replace(' ', '_')}_HD_Report.pdf") },
+                    onClick = {
+                        runCatching {
+                            pdfLauncher.launch("${chart.input.name.replace(' ', '_')}_HD_Report.pdf")
+                        }.onFailure { err ->
+                            onShowMessage(err.localizedMessage ?: "No file picker available for PDF.")
+                        }
+                    },
                     modifier = Modifier.testTag("export_pdf_button"),
                 ) {
                     Text("Save PDF")
@@ -219,23 +264,47 @@ private fun TrackersCompareAndPdfContent(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth().testTag("chart_library_search"),
             )
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                filteredCharts.forEach { sc ->
-                    FilterChip(
-                        selected = sc.id == chartId,
-                        onClick = { onSelectChart(sc.id) },
-                        label = { Text(sc.name) },
-                    )
-                }
+            if (filteredCharts.isNotEmpty()) {
+                val selectedChartValue = if (filteredCharts.any { it.id == chartId }) chartId else filteredCharts.first().id
+                GroupedDropdownSelector(
+                    categoryLabel = "Active Chart (${filteredCharts.size} matching)",
+                    selectedValue = selectedChartValue,
+                    options = remember(filteredCharts) {
+                        filteredCharts.map { sc ->
+                            DropdownOption(
+                                value = sc.id,
+                                label = sc.name,
+                                subtitle = "${sc.birthDate} · ${sc.placeLabel ?: sc.timezoneId}",
+                            )
+                        }
+                    },
+                    onSelect = onSelectChart,
+                    anchorTestTag = "library_chart_dropdown",
+                    leadingIcon = Icons.Outlined.Person,
+                    compact = true,
+                )
             }
 
-            if (savedCharts.size > 1) {
-                Text("Side-by-Side Comparison Partner:", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(savedCharts.filter { it.id != chartId }) { sc ->
-                        FilterChip(selected = compareId == sc.id, onClick = { compareId = sc.id }, label = { Text(sc.name) })
-                    }
-                }
+            val otherCharts = remember(savedCharts, chartId) { savedCharts.filter { it.id != chartId } }
+            if (otherCharts.isNotEmpty()) {
+                val selectedCompare = if (otherCharts.any { it.id == compareId }) compareId!! else otherCharts.first().id
+                GroupedDropdownSelector(
+                    categoryLabel = "Side-by-Side Comparison Partner",
+                    selectedValue = selectedCompare,
+                    options = remember(otherCharts) {
+                        otherCharts.map { sc ->
+                            DropdownOption(
+                                value = sc.id,
+                                label = sc.name,
+                                subtitle = "${sc.birthDate} · ${sc.placeLabel ?: sc.timezoneId}",
+                            )
+                        }
+                    },
+                    onSelect = { compareId = it },
+                    anchorTestTag = "compare_partner_dropdown",
+                    leadingIcon = Icons.AutoMirrored.Outlined.CompareArrows,
+                    compact = true,
+                )
                 compareChart?.let { other ->
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Column(modifier = Modifier.weight(1f).background(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.shapes.small).padding(10.dp)) {
@@ -257,7 +326,12 @@ private fun TrackersCompareAndPdfContent(
     }
 
     // 2) Reflector 28.5-Day Lunar Tracker
-    val lunarReport = remember(chart) { CyclesAndEphemerisEngine.buildReflectorLunarCycle(chart, context = context) }
+    var lunarReport by remember { mutableStateOf<com.example.engine.ReflectorLunarCycleReport?>(null) }
+    LaunchedEffect(chart) {
+        lunarReport = withContext(Dispatchers.Default) {
+            runCatching { CyclesAndEphemerisEngine.buildReflectorLunarCycle(chart, context = context) }.getOrNull()
+        }
+    }
     var showAll29 by remember { mutableStateOf(false) }
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -268,13 +342,18 @@ private fun TrackersCompareAndPdfContent(
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("28.5-Day Reflector & Lunar Rhythm Tracker", style = MaterialTheme.typography.titleLarge)
-            Text(lunarReport.summaryNote, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            val shown = if (showAll29) lunarReport.days else lunarReport.days.take(7)
-            shown.forEach { d ->
-                Text("• Day ${d.dayIndex} (${d.dateUtc}): Moon G${d.moonGate}.${d.moonLine} (${d.moonSign}) — ${d.note}", style = MaterialTheme.typography.bodySmall)
-            }
-            OutlinedButton(onClick = { showAll29 = !showAll29 }) {
-                Text(if (showAll29) "Show First 7 Days" else "Expand All 29 Days")
+            val rep = lunarReport
+            if (rep == null) {
+                Text("Calculating 29-day Moon ephemeris...", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                Text(rep.summaryNote, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val shown = if (showAll29) rep.days else rep.days.take(7)
+                shown.forEach { d ->
+                    Text("• Day ${d.dayIndex} (${d.dateUtc}): Moon G${d.moonGate}.${d.moonLine} (${d.moonSign}) — ${d.note}", style = MaterialTheme.typography.bodySmall)
+                }
+                OutlinedButton(onClick = { showAll29 = !showAll29 }) {
+                    Text(if (showAll29) "Show First 7 Days" else "Expand All 29 Days")
+                }
             }
         }
     }
@@ -292,16 +371,30 @@ private fun TrackersCompareAndPdfContent(
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Emotional Wave & Clarity Logger", style = MaterialTheme.typography.titleLarge)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                (-3..3).forEach { lvl ->
-                    FilterChip(
-                        selected = waveLevel == lvl,
-                        onClick = { waveLevel = lvl },
-                        label = { Text(if (lvl > 0) "+$lvl" else "$lvl") },
-                        modifier = Modifier.testTag("wave_level_$lvl"),
-                    )
-                }
-            }
+            GroupedDropdownSelector(
+                categoryLabel = "Emotional Wave Level (-3 to +3)",
+                selectedValue = waveLevel,
+                options = remember {
+                    (-3..3).map { lvl ->
+                        val desc = when {
+                            lvl <= -2 -> "Deep Low / Melancholy"
+                            lvl == -1 -> "Mild Downswing"
+                            lvl == 0 -> "Calm Neutral Baseline"
+                            lvl == 1 -> "Mild Uplift"
+                            else -> "High Wave / Enthusiasm"
+                        }
+                        DropdownOption(
+                            value = lvl,
+                            label = if (lvl > 0) "+$lvl — $desc" else "$lvl — $desc",
+                            testTag = "wave_level_$lvl",
+                        )
+                    }
+                },
+                onSelect = { waveLevel = it },
+                anchorTestTag = "wave_level_dropdown",
+                leadingIcon = Icons.Outlined.Tune,
+                compact = true,
+            )
             OutlinedTextField(value = waveTag, onValueChange = { waveTag = it }, label = { Text("Context Tag") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(value = waveNote, onValueChange = { waveNote = it }, label = { Text("Observation / Body Sensation") }, modifier = Modifier.fillMaxWidth())
             Button(
@@ -355,11 +448,19 @@ private fun TrackersCompareAndPdfContent(
             }
 
             Spacer(Modifier.height(4.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("Determination", "Environment", "Cognition", "Motivation").forEach { d ->
-                    FilterChip(selected = phsFocus == d, onClick = { phsFocus = d }, label = { Text(d) })
-                }
-            }
+            GroupedDropdownSelector(
+                categoryLabel = "PHS Focus Domain",
+                selectedValue = phsFocus,
+                options = remember {
+                    listOf("Determination", "Environment", "Cognition", "Motivation").map { d ->
+                        DropdownOption(value = d, label = d)
+                    }
+                },
+                onSelect = { phsFocus = it },
+                anchorTestTag = "phs_focus_dropdown",
+                leadingIcon = Icons.Outlined.Science,
+                compact = true,
+            )
             OutlinedTextField(value = phsProtocol, onValueChange = { phsProtocol = it }, label = { Text("PHS Protocol Tested") }, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(value = phsResponse, onValueChange = { phsResponse = it }, label = { Text("Observed Clarity / Ease") }, modifier = Modifier.fillMaxWidth())
             OutlinedButton(
@@ -377,26 +478,34 @@ private fun TrackersCompareAndPdfContent(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ProgrammableMatterLabContent() {
+fun ProgrammableMatterLabContent() {
+    val scope = rememberCoroutineScope()
     var kT by remember { mutableFloatStateOf(0.08f) }
     var lam by remember { mutableFloatStateOf(1.6f) }
     var kappa by remember { mutableFloatStateOf(0.25f) }
     var fieldStr by remember { mutableFloatStateOf(0.35f) }
     var targetWell by remember { mutableIntStateOf(1) }
+    var selectedCell by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var issueQuery by remember { mutableStateOf("checkerboard alternating domain stability") }
+    var isSearching by remember { mutableStateOf(false) }
 
-    val simResult = remember(kT, lam, kappa, fieldStr, targetWell) {
-        ProgrammableMatterEngine.simulate(
-            MatterSimParams(
-                kT = kT.toDouble(),
-                lam = lam.toDouble(),
-                kappa = kappa.toDouble(),
-                fieldStrength = fieldStr.toDouble(),
-                fieldTargetWell = targetWell,
-                steps = 75,
-            )
+    var simResult by remember {
+        mutableStateOf<MatterSimulationResult?>(null)
+    }
+    LaunchedEffect(kT, lam, kappa, fieldStr, targetWell) {
+        val params = MatterSimParams(
+            kT = kT.toDouble(),
+            lam = lam.toDouble(),
+            kappa = kappa.toDouble(),
+            fieldStrength = fieldStr.toDouble(),
+            fieldTargetWell = targetWell,
+            steps = 75,
         )
+        simResult = withContext(Dispatchers.Default) {
+            runCatching { ProgrammableMatterEngine.simulate(params) }.getOrNull()
+        }
     }
 
     var searchResult by remember { mutableStateOf<com.example.engine.MatterSearchResult?>(null) }
@@ -410,7 +519,39 @@ private fun ProgrammableMatterLabContent() {
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Programmable Matter (Hanakata 24×24 Sheet)", style = MaterialTheme.typography.titleLarge)
-            Text("576 particles · 144 pucker centers (12×12) across 13 icosahedral pucker states.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("576 particles · 144 pucker centers (12×12) across 13 icosahedral pucker states. Tap any cell to inspect.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+            val activeRegime = when {
+                kT < 0.05f && fieldStr >= 0.7f -> "aligned"
+                kappa >= 0.45f && fieldStr < 0.25f -> "checker"
+                kT >= 0.28f -> "melt"
+                targetWell == 0 && fieldStr >= 0.4f -> "flat"
+                else -> "custom"
+            }
+            GroupedDropdownSelector(
+                categoryLabel = "Physics Regime Preset",
+                selectedValue = activeRegime,
+                options = remember {
+                    listOf(
+                        DropdownOption("aligned", "Field Aligned", "Low kT (0.03), high polarizing field to Arm Well 3", "Ordered", "matter_regime_aligned"),
+                        DropdownOption("checker", "Checkerboard Domain", "Strong alternating coupling κ=0.55, low field", "Patterned", "matter_regime_checker"),
+                        DropdownOption("melt", "Critical Melt", "High thermal fluctuations kT=0.34", "Disordered", "matter_regime_melt"),
+                        DropdownOption("flat", "Flat Reference", "Strong field polarizing lattice to Center Well 0", "Ordered", "matter_regime_flat"),
+                        DropdownOption("custom", "Custom Sliders", "Manual kT, Field & Arm parameters below", "Manual", "matter_regime_custom"),
+                    )
+                },
+                onSelect = { key ->
+                    when (key) {
+                        "aligned" -> { kT = 0.03f; lam = 1.6f; kappa = 0.25f; fieldStr = 0.85f; targetWell = 3 }
+                        "checker" -> { kT = 0.06f; lam = 2.0f; kappa = 0.55f; fieldStr = 0.10f; targetWell = 1 }
+                        "melt" -> { kT = 0.34f; lam = 1.4f; kappa = 0.15f; fieldStr = 0.05f; targetWell = 0 }
+                        "flat" -> { kT = 0.05f; lam = 1.8f; kappa = 0.20f; fieldStr = 0.75f; targetWell = 0 }
+                    }
+                },
+                anchorTestTag = "matter_regime_dropdown",
+                leadingIcon = Icons.Outlined.Tune,
+                compact = true,
+            )
 
             // 12x12 live pucker well grid Canvas
             val wellColors = remember {
@@ -421,30 +562,72 @@ private fun ProgrammableMatterLabContent() {
                     Color(0xFFC084FC), Color(0xFFA78BFA), Color(0xFF818CF8), Color(0xFF60A5FA),
                 )
             }
+            val activeGrid = simResult?.puckerGrid12x12
+            val highlightStroke = MaterialTheme.colorScheme.onSurface
             Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(1.4f)
+                    .pointerInput(Unit) {
+                        detectTapGestures { offset ->
+                            if (size.width <= 40 || size.height <= 40) return@detectTapGestures
+                            val rx = ((offset.x / size.width) * 12f).toInt().coerceIn(0, 11)
+                            val ry = ((offset.y / size.height) * 12f).toInt().coerceIn(0, 11)
+                            selectedCell = rx to ry
+                        }
+                    }
                     .testTag("matter_lattice_canvas"),
             ) {
+                if (size.width <= 40f || size.height <= 40f || activeGrid == null || activeGrid.size < 144) {
+                    return@Canvas
+                }
                 val cellW = size.width / 12f
                 val cellH = size.height / 12f
+                val drawW = (cellW - 3f).coerceAtLeast(1f)
+                val drawH = (cellH - 3f).coerceAtLeast(1f)
                 for (ry in 0 until 12) {
                     for (rx in 0 until 12) {
-                        val wIdx = simResult.puckerGrid12x12[ry * 12 + rx].coerceIn(0, 12)
+                        val wIdx = activeGrid[ry * 12 + rx].coerceIn(0, 12)
+                        val left = rx * cellW + 1.5f
+                        val top = ry * cellH + 1.5f
                         drawRect(
                             color = wellColors[wIdx],
-                            topLeft = Offset(rx * cellW + 1.5f, ry * cellH + 1.5f),
-                            size = Size(cellW - 3f, cellH - 3f),
+                            topLeft = Offset(left, top),
+                            size = Size(drawW, drawH),
                         )
+                        if (selectedCell == (rx to ry)) {
+                            drawRect(
+                                color = highlightStroke,
+                                topLeft = Offset(left, top),
+                                size = Size(drawW, drawH),
+                                style = Stroke(width = 3.5f),
+                            )
+                        }
                     }
                 }
             }
 
-            Text(
-                "E/N=${"%.3f".format(simResult.energyPerParticle)} · Checker=${"%.2f".format(simResult.checkerOrder)} · Diversity=${"%.2f".format(simResult.directionDiversity)} · Dominant=${"%.2f".format(simResult.dominantFraction)} · Center=${"%.2f".format(simResult.centreFraction)}",
+            selectedCell?.let { (rx, ry) ->
+                val grid = simResult?.puckerGrid12x12
+                val wVal = if (grid != null && grid.size >= 144) grid[ry * 12 + rx] else 0
+                val pStateLabel = if (wVal == 0) "Center Equilibrium (Flat State 0)" else "Icosahedral Arm Well $wVal (${wVal * 30}°)"
+                Text(
+                    text = "Cell ($rx, $ry) · 2×2 Particles (${rx * 2}..${rx * 2 + 1}, ${ry * 2}..${ry * 2 + 1}): $pStateLabel",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.secondary,
+                )
+            }
+
+            simResult?.let { sim ->
+                Text(
+                    "E/N=${"%.3f".format(sim.energyPerParticle)} · Checker=${"%.2f".format(sim.checkerOrder)} · Diversity=${"%.2f".format(sim.directionDiversity)} · Dominant=${"%.2f".format(sim.dominantFraction)} · Center=${"%.2f".format(sim.centreFraction)}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            } ?: Text(
+                "Simulating 576-particle Langevin lattice...",
                 style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
             Text("Temperature kT=${"%.2f".format(kT)} · Field=${"%.2f".format(fieldStr)} (Well $targetWell)", style = MaterialTheme.typography.labelSmall)
@@ -463,18 +646,27 @@ private fun ProgrammableMatterLabContent() {
                 modifier = Modifier.fillMaxWidth().testTag("matter_search_input"),
             )
             Button(
+                enabled = !isSearching,
                 onClick = {
-                    val res = ProgrammableMatterEngine.searchSheetForIssue(issueQuery)
-                    searchResult = res
-                    kT = res.bestTrial.params.kT.toFloat()
-                    lam = res.bestTrial.params.lam.toFloat()
-                    kappa = res.bestTrial.params.kappa.toFloat()
-                    fieldStr = res.bestTrial.params.fieldStrength.toFloat()
-                    targetWell = res.bestTrial.params.fieldTargetWell
+                    isSearching = true
+                    scope.launch {
+                        val res = withContext(Dispatchers.Default) {
+                            runCatching { ProgrammableMatterEngine.searchSheetForIssue(issueQuery) }.getOrNull()
+                        }
+                        isSearching = false
+                        if (res != null) {
+                            searchResult = res
+                            kT = res.bestTrial.params.kT.toFloat()
+                            lam = res.bestTrial.params.lam.toFloat()
+                            kappa = res.bestTrial.params.kappa.toFloat()
+                            fieldStr = res.bestTrial.params.fieldStrength.toFloat()
+                            targetWell = res.bestTrial.params.fieldTargetWell
+                        }
+                    }
                 },
                 modifier = Modifier.testTag("matter_search_button"),
             ) {
-                Text("Run Draft → Improve → HPO Sheet Search")
+                Text(if (isSearching) "Searching Regimes..." else "Run Draft → Improve → HPO Sheet Search")
             }
 
             searchResult?.let { sr ->
@@ -495,11 +687,13 @@ private fun ProgrammableMatterLabContent() {
 }
 
 @Composable
-private fun AutoMindBm25AndSearchContent(
+fun AutoMindBm25AndSearchContent(
     chart: CalculatedChart,
     studyDocs: List<StudyReferenceDoc>,
 ) {
+    val scope = rememberCoroutineScope()
     var query by remember { mutableStateOf("graph representation attention forecasting") }
+    var isRunning by remember { mutableStateOf(false) }
     var searchReport by remember { mutableStateOf<com.example.engine.AdaptiveSearchReport?>(null) }
 
     Card(
@@ -520,10 +714,19 @@ private fun AutoMindBm25AndSearchContent(
                 modifier = Modifier.fillMaxWidth().testTag("automind_bm25_input"),
             )
             Button(
-                onClick = { searchReport = AutoMindSearchEngine.runAdaptiveSearch(query, chart, studyDocs) },
+                enabled = !isRunning,
+                onClick = {
+                    isRunning = true
+                    scope.launch {
+                        searchReport = withContext(Dispatchers.Default) {
+                            runCatching { AutoMindSearchEngine.runAdaptiveSearch(query, chart, studyDocs) }.getOrNull()
+                        }
+                        isRunning = false
+                    }
+                },
                 modifier = Modifier.testTag("automind_bm25_button"),
             ) {
-                Text("Search Corpus & Run 6D Tree")
+                Text(if (isRunning) "Searching Corpus..." else "Search Corpus & Run 6D Tree")
             }
 
             searchReport?.let { rep ->
@@ -555,7 +758,7 @@ private fun AutoMindBm25AndSearchContent(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DecisionCabinetContent(
+fun DecisionCabinetContent(
     chart: CalculatedChart,
     chartId: String,
     r16State: Resonance16Snapshot,
@@ -582,16 +785,26 @@ private fun DecisionCabinetContent(
             OutlinedTextField(value = optionA, onValueChange = { optionA = it }, label = { Text("Option A") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(value = optionB, onValueChange = { optionB = it }, label = { Text("Option B") }, singleLine = true, modifier = Modifier.fillMaxWidth())
 
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                DecisionAndCultivationEngine.ADVISORS.forEach { adv ->
-                    val on = adv.id in selectedAdvisors
-                    FilterChip(
-                        selected = on,
-                        onClick = { selectedAdvisors = if (on && selectedAdvisors.size > 1) selectedAdvisors - adv.id else selectedAdvisors + adv.id },
-                        label = { Text(adv.name) },
-                    )
-                }
-            }
+            GroupedMultiDropdownSelector(
+                categoryLabel = "Deliberation Cabinet Advisors",
+                summaryLabel = "${selectedAdvisors.size} advisor lens(es) active",
+                selectedValues = selectedAdvisors,
+                options = remember {
+                    DecisionAndCultivationEngine.ADVISORS.map { adv ->
+                        DropdownOption(
+                            value = adv.id,
+                            label = adv.name,
+                            subtitle = "${adv.domain}: ${adv.critiqueLens}",
+                        )
+                    }
+                },
+                onToggle = { id ->
+                    val on = id in selectedAdvisors
+                    selectedAdvisors = if (on && selectedAdvisors.size > 1) selectedAdvisors - id else selectedAdvisors + id
+                },
+                anchorTestTag = "cabinet_advisors_dropdown",
+                leadingIcon = Icons.Outlined.Groups,
+            )
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
@@ -641,7 +854,7 @@ private fun DecisionCabinetContent(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CultivationAndStellarContent(
+fun CultivationAndStellarContent(
     chart: CalculatedChart,
     r16State: Resonance16Snapshot,
     r16Store: Resonance16Store,
@@ -668,11 +881,23 @@ private fun CultivationAndStellarContent(
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("MyLife 6-Layer OS Cultivation", style = MaterialTheme.typography.titleLarge)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    CultivationLayer.entries.forEach { layer ->
-                        FilterChip(selected = activeLayer == layer, onClick = { activeLayer = layer }, label = { Text(layer.title) })
-                    }
-                }
+                GroupedDropdownSelector(
+                    categoryLabel = "MyLife OS Cultivation Layer",
+                    selectedValue = activeLayer,
+                    options = remember {
+                        CultivationLayer.entries.map { layer ->
+                            DropdownOption(
+                                value = layer,
+                                label = layer.title,
+                                subtitle = layer.domainFocus,
+                            )
+                        }
+                    },
+                    onSelect = { activeLayer = it },
+                    anchorTestTag = "cultivation_layer_dropdown",
+                    leadingIcon = Icons.Outlined.Layers,
+                    compact = true,
+                )
                 OutlinedTextField(value = northStar, onValueChange = { northStar = it }, label = { Text("North Star Direction") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = quarterGoal, onValueChange = { quarterGoal = it }, label = { Text("90-Day Experiment Focus") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = currentPattern, onValueChange = { currentPattern = it }, label = { Text("Observed Current Pattern") }, modifier = Modifier.fillMaxWidth())
@@ -686,10 +911,12 @@ private fun CultivationAndStellarContent(
                     }) { Text("Save & Generate Brief") }
                     if (briefText.isNotBlank()) {
                         OutlinedButton(onClick = {
-                            context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
-                                type = "text/plain"
-                                putExtra(Intent.EXTRA_TEXT, briefText)
-                            }, "Share Assistance Brief"))
+                            runCatching {
+                                context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_TEXT, briefText)
+                                }, "Share Assistance Brief"))
+                            }
                         }) { Text("Share Brief") }
                     }
                 }
@@ -709,11 +936,23 @@ private fun CultivationAndStellarContent(
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Stellar Lab 5-State Provenance & Epistemic Registry", style = MaterialTheme.typography.titleLarge)
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(DecisionAndCultivationEngine.STELLAR_SYSTEMS) { sys ->
-                        FilterChip(selected = stellarSystemId == sys.id, onClick = { stellarSystemId = sys.id }, label = { Text(sys.name) })
-                    }
-                }
+                GroupedDropdownSelector(
+                    categoryLabel = "Stellar System / Framework",
+                    selectedValue = stellarSystemId,
+                    options = remember {
+                        DecisionAndCultivationEngine.STELLAR_SYSTEMS.map { sys ->
+                            DropdownOption(
+                                value = sys.id,
+                                label = sys.name,
+                                subtitle = sys.coreQuestions,
+                            )
+                        }
+                    },
+                    onSelect = { stellarSystemId = it },
+                    anchorTestTag = "stellar_system_dropdown",
+                    leadingIcon = Icons.Outlined.Psychology,
+                    compact = true,
+                )
                 OutlinedTextField(value = findingStatement, onValueChange = { findingStatement = it }, label = { Text("Log Cross-System Observation") }, modifier = Modifier.fillMaxWidth())
                 Button(onClick = {
                     if (findingStatement.isNotBlank()) {
