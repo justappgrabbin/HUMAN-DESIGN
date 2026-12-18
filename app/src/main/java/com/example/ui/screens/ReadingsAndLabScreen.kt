@@ -121,6 +121,7 @@ fun ReadingsAndLabScreen(
     r16Store: Resonance16Store? = null,
     onSelectChart: (String) -> Unit = {},
     onShowMessage: (String) -> Unit = {},
+    onShareLabFinding: (ClaimTrial) -> Unit = {},
     forcedSubTab: ReadingsSubTab? = null,
     showHeaderAndSubTabs: Boolean = true,
     modifier: Modifier = Modifier,
@@ -582,6 +583,19 @@ fun ReadingsAndLabScreen(
                                         Text("Observed Evidence: ${claim.evidenceNotes}", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
                                     } else {
                                         Text("Tap to record real-world outcome (Confirm / Partial / Falsify)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.End,
+                                    ) {
+                                        TextButton(
+                                            onClick = { onShareLabFinding(claim) },
+                                            modifier = Modifier.testTag("share_claim_btn_${claim.id}"),
+                                        ) {
+                                            Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.size(4.dp))
+                                            Text("Publish to Circle")
+                                        }
                                     }
                                 }
                             }
@@ -1427,6 +1441,7 @@ private fun EditResonanceBeaconDialog(
     var energeticOffering by remember { mutableStateOf(initial.energeticOffering) }
     var seekingSupport by remember { mutableStateOf(initial.seekingSupport) }
     var openForExchange by remember { mutableStateOf(initial.openForExchange) }
+    var publishToCloud by remember { mutableStateOf(isSignedInUser) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1494,6 +1509,18 @@ private fun EditResonanceBeaconDialog(
                         Switch(checked = openForExchange, onCheckedChange = { openForExchange = it })
                     }
                 }
+                if (isSignedInUser) {
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("Publish live to Cloud Resonance Network", style = MaterialTheme.typography.bodySmall)
+                            Switch(checked = publishToCloud, onCheckedChange = { publishToCloud = it })
+                        }
+                    }
+                }
             }
         },
         confirmButton = {
@@ -1506,7 +1533,7 @@ private fun EditResonanceBeaconDialog(
                         energeticOffering,
                         seekingSupport,
                         openForExchange,
-                        false,
+                        publishToCloud && isSignedInUser,
                     )
                 },
                 modifier = Modifier.testTag("beacon_save_confirm"),

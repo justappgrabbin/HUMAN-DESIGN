@@ -17,19 +17,25 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Logout
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Science
+import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Science
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -48,6 +54,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -61,12 +68,18 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.firebase.AiRepository
+import com.example.firebase.AuthGateScreen
+import com.example.firebase.FirestoreHumanDesignStore
+import com.example.firebase.FirestoreProvider
+import com.example.firebase.FirestoreSocialAndPodsRepository
+import com.example.firebase.GoogleAuthHelper
 import com.example.firebase.HumanDesignStore
 import com.example.firebase.LabFrameCategory
 import com.example.firebase.LocalHumanDesignRepository
 import com.example.firebase.LocalSynthesisAiRepository
 import com.example.firebase.ResonanceRepository
 import com.example.firebase.StudyLibraryStore
+import com.example.firebase.authStateFlow
 import com.example.ui.screens.AiConsultantScreen
 import com.example.ui.screens.BodyGraphScreen
 import com.example.ui.screens.ResonanceNetworkScreen
@@ -75,6 +88,16 @@ import com.example.ui.theme.AppThemePreset
 import com.example.ui.theme.HumanDesignTheme
 import com.example.ui.viewmodel.AiConsultantViewModel
 import com.example.ui.viewmodel.MainViewModel
+import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
+import com.google.firebase.auth.auth
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
+
+internal object TestAuthBridge {
+    @Volatile
+    var overrideUidForUnitTests: String? = null
+}
 
 private enum class TopDestination(
     val route: String,
@@ -94,15 +117,55 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             var themePreset by remember { mutableStateOf(AppThemePreset.load(this)) }
+            val testOverrideUid = TestAuthBridge.overrideUidForUnitTests
 
             HumanDesignTheme(preset = themePreset) {
-                HumanDesignWorkspace(
-                    themePreset = themePreset,
-                    onSelectThemePreset = { chosen ->
-                        themePreset = chosen
-                        AppThemePreset.save(this, chosen)
-                    },
-                )
+                if (testOverrideUid != null) {
+                    HumanDesignWorkspace(
+                        effectiveUserId = testOverrideUid,
+                        useCloud = false,
+                        currentUserEmail = null,
+                        currentUserName = null,
+                        themePreset = themePreset,
+                        onSelectThemePreset = { chosen ->
+                            themePreset = chosen
+                            AppThemePreset.save(this, chosen)
+                        },
+                    )
+                } else {
+                    val firebaseAuth = remember {
+                        runCatching {
+                            if (FirebaseApp.getApps(this).isEmpty()) {
+                                FirebaseApp.initializeApp(this)
+                            }
+                            Firebase.auth
+                        }.getOrNull()
+                    }
+                    LaunchedEffect(firebaseAuth) {
+                        if (firebaseAuth != null) {
+                            GoogleAuthHelper.attemptAutoSignIn(this@MainActivity)
+                        }
+                    }
+                    val currentUser by (firebaseAuth?.authStateFlow() ?: flowOf(null))
+                        .collectAsStateWithLifecycle(initialValue = firebaseAuth?.currentUser)
+
+                    val signedIn = currentUser
+                    if (signedIn == null) {
+                        AuthGateScreen(onSignedIn = {})
+                    } else {
+                        HumanDesignWorkspace(
+                            effectiveUserId = signedIn.uid,
+                            useCloud = true,
+                            currentUserEmail = signedIn.email,
+                            currentUserName = signedIn.displayName,
+                            themePreset = themePreset,
+                            onSelectThemePreset = { chosen ->
+                                themePreset = chosen
+                                AppThemePreset.save(this, chosen)
+                            },
+                        )
+                    }
+                }
             }
         }
     }
@@ -111,23 +174,64 @@ class MainActivity : ComponentActivity() {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun HumanDesignWorkspace(
+    effectiveUserId: String,
+    useCloud: Boolean,
+    currentUserEmail: String?,
+    currentUserName: String?,
     themePreset: AppThemePreset,
     onSelectThemePreset: (AppThemePreset) -> Unit,
 ) {
     val context = LocalContext.current
-    val effectiveUserId = "local-guest"
+    val scope = rememberCoroutineScope()
 
-    val store: HumanDesignStore = remember(context) { LocalHumanDesignRepository(context) }
+    val store: HumanDesignStore = remember(context, useCloud) {
+        if (useCloud) {
+            FirestoreHumanDesignStore(context, FirestoreProvider.get(context))
+        } else {
+            LocalHumanDesignRepository(context)
+        }
+    }
     val studyLibrary = remember(context) { StudyLibraryStore(context) }
-    val resonanceRepository = remember(context) { ResonanceRepository(context) }
+    val resonanceRepository = remember(context, useCloud) {
+        if (useCloud) {
+            ResonanceRepository(context, FirestoreProvider.get(context), Firebase.auth)
+        } else {
+            ResonanceRepository(context)
+        }
+    }
+    val socialAndPodsRepo: FirestoreSocialAndPodsRepository? = remember(context, useCloud) {
+        if (useCloud) {
+            FirestoreSocialAndPodsRepository(context, FirestoreProvider.get(context))
+        } else {
+            null
+        }
+    }
     val aiRepository: AiRepository = remember(context) { LocalSynthesisAiRepository(context.applicationContext) }
 
+    LaunchedEffect(useCloud, effectiveUserId) {
+        if (useCloud && store is FirestoreHumanDesignStore) {
+            store.ensureUserRoot(
+                userId = effectiveUserId,
+                displayName = currentUserName ?: "Resident",
+                email = currentUserEmail,
+            )
+            store.migrateLocalRecordsIfCloudEmpty(effectiveUserId)
+        }
+    }
+
     val mainViewModel: MainViewModel = viewModel(
-        key = "main_$effectiveUserId",
-        factory = MainViewModel.Factory(context, effectiveUserId, store, studyLibrary, resonanceRepository),
+        key = "main_${useCloud}_$effectiveUserId",
+        factory = MainViewModel.Factory(
+            context = context,
+            userId = effectiveUserId,
+            repository = store,
+            studyLibrary = studyLibrary,
+            resonanceRepository = resonanceRepository,
+            socialAndPodsRepo = socialAndPodsRepo,
+        ),
     )
     val aiViewModel: AiConsultantViewModel = viewModel(
-        key = "ai_$effectiveUserId",
+        key = "ai_${useCloud}_$effectiveUserId",
         factory = AiConsultantViewModel.Factory(effectiveUserId, store, studyLibrary, aiRepository),
     )
 
@@ -159,6 +263,8 @@ private fun HumanDesignWorkspace(
     val activeTab = TopDestination.entries.firstOrNull { it.name == selectedTabName } ?: TopDestination.BODYGRAPH
     val isWideLayout = LocalConfiguration.current.screenWidthDp >= 720
     var themeMenuExpanded by remember { mutableStateOf(false) }
+    var accountMenuExpanded by remember { mutableStateOf(false) }
+    val unreadNotifications = atlasState.notifications.count { !it.read }
 
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing,
@@ -185,6 +291,73 @@ private fun HumanDesignWorkspace(
                     titleContentColor = MaterialTheme.colorScheme.onBackground,
                 ),
                 actions = {
+                    if (useCloud) {
+                        Box {
+                            IconButton(
+                                onClick = { accountMenuExpanded = true },
+                                modifier = Modifier.testTag("account_menu_button"),
+                            ) {
+                                BadgedBox(
+                                    badge = {
+                                        if (unreadNotifications > 0) {
+                                            Badge { Text("$unreadNotifications") }
+                                        }
+                                    },
+                                ) {
+                                    Icon(
+                                        imageVector = if (unreadNotifications > 0) Icons.Filled.AccountCircle else Icons.Outlined.AccountCircle,
+                                        contentDescription = "Account and Notifications",
+                                    )
+                                }
+                            }
+                            DropdownMenu(
+                                expanded = accountMenuExpanded,
+                                onDismissRequest = { accountMenuExpanded = false },
+                            ) {
+                                DropdownMenuItem(
+                                    text = {
+                                        Column {
+                                            Text(
+                                                text = currentUserName?.ifBlank { null }
+                                                    ?: atlasState.ownResidentProfile?.displayName
+                                                    ?: "Signed-In Resident",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                            )
+                                            currentUserEmail?.let { mail ->
+                                                Text(
+                                                    text = mail,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                            if (unreadNotifications > 0) {
+                                                Text(
+                                                    text = "$unreadNotifications unread notification(s) in Circle Social",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                )
+                                            }
+                                        }
+                                    },
+                                    enabled = false,
+                                    onClick = {},
+                                )
+                                HorizontalDivider()
+                                DropdownMenuItem(
+                                    text = { Text("Sign Out") },
+                                    leadingIcon = {
+                                        Icon(Icons.AutoMirrored.Outlined.Logout, contentDescription = null)
+                                    },
+                                    onClick = {
+                                        accountMenuExpanded = false
+                                        scope.launch { GoogleAuthHelper.signOut(context) }
+                                    },
+                                    modifier = Modifier.testTag("account_sign_out_button"),
+                                )
+                            }
+                        }
+                    }
+
                     Box {
                         IconButton(
                             onClick = { themeMenuExpanded = true },
@@ -332,6 +505,11 @@ private fun HumanDesignWorkspace(
                         r16Store = mainViewModel.r16Store,
                         onSelectChart = mainViewModel::selectChart,
                         onShowMessage = mainViewModel::showMessage,
+                        socialRepo = socialAndPodsRepo,
+                        onSaveResidentIdentity = mainViewModel::saveFullResidentIdentity,
+                        onBlockResident = mainViewModel::blockResident,
+                        onReportContent = mainViewModel::reportContent,
+                        onMarkNotificationRead = mainViewModel::markNotificationRead,
                     )
 
                     TopDestination.SCIENCE -> ScienceLabScreen(
@@ -345,6 +523,12 @@ private fun HumanDesignWorkspace(
                         r16Store = mainViewModel.r16Store,
                         onSelectChart = mainViewModel::selectChart,
                         onShowMessage = mainViewModel::showMessage,
+                        onShareLabFinding = mainViewModel::shareLabFindingToCircle,
+                        onSaveVaultEntry = mainViewModel::saveMyLifeVaultEntry,
+                        onDeleteVaultEntry = mainViewModel::deleteMyLifeVaultEntry,
+                        onShareVaultToCircle = mainViewModel::shareMyLifeEntryToCircle,
+                        onToggleDigitalTwin = mainViewModel::toggleDigitalTwin,
+                        onDispatchSwarmProposal = mainViewModel::dispatchSwarmProposal,
                     )
 
                     TopDestination.AI_CONSULTANT -> AiConsultantScreen(
@@ -373,6 +557,9 @@ private fun HumanDesignWorkspace(
                         },
                         onClearChat = aiViewModel::clearHistory,
                         onDismissInfo = aiViewModel::clearInfoMessage,
+                        atlasState = atlasState,
+                        onToggleDigitalTwin = mainViewModel::toggleDigitalTwin,
+                        onDispatchSwarmProposal = mainViewModel::dispatchSwarmProposal,
                     )
                 }
             }

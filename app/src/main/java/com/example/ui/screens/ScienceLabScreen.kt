@@ -25,9 +25,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.example.engine.ZodiacFrame
 import com.example.firebase.ClaimOutcomeStatus
+import com.example.firebase.ClaimTrial
 import com.example.firebase.ExperimentVerdict
 import com.example.firebase.LabFrameCategory
+import com.example.firebase.MyLifeVaultEntry
 import com.example.firebase.Resonance16Store
 import com.example.firebase.UiState
 import com.example.ui.components.DropdownOption
@@ -45,6 +48,12 @@ enum class ScienceLabMode(
         subtitle = "Falsifiable claims calibration & somatic Authority experiments",
         category = "Empirical Self-Science",
         testTag = "science_tab_lab",
+    ),
+    MY_LIFE_VAULT(
+        label = "My Life Private Vault & Twin",
+        subtitle = "6-layer private cultivation vault, deliberate sharing & Mirror Twin",
+        category = "Personal Vault & Agentic",
+        testTag = "science_tab_my_life_vault",
     ),
     TRACKERS_PDF(
         label = "Trackers, Compare & PDF",
@@ -102,6 +111,12 @@ fun ScienceLabScreen(
     r16Store: Resonance16Store,
     onSelectChart: (String) -> Unit,
     onShowMessage: (String) -> Unit,
+    onShareLabFinding: (ClaimTrial) -> Unit = {},
+    onSaveVaultEntry: (id: String?, layerKey: String, title: String, content: String, moodOrEnergy: String, tagsCsv: String) -> Unit = { _, _, _, _, _, _ -> },
+    onDeleteVaultEntry: (String) -> Unit = {},
+    onShareVaultToCircle: (MyLifeVaultEntry) -> Unit = {},
+    onToggleDigitalTwin: (Boolean, String, ZodiacFrame) -> Unit = { _, _, _ -> },
+    onDispatchSwarmProposal: (String, String, Boolean) -> Unit = { _, _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     var modeName by rememberSaveable { mutableStateOf(ScienceLabMode.EMPIRICAL_LAB.name) }
@@ -123,8 +138,8 @@ fun ScienceLabScreen(
             modifier = Modifier
                 .widthIn(max = 820.dp)
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text(
                 text = "Science & Research Lab",
@@ -170,9 +185,35 @@ fun ScienceLabScreen(
                     r16Store = r16Store,
                     onSelectChart = onSelectChart,
                     onShowMessage = onShowMessage,
+                    onShareLabFinding = onShareLabFinding,
                     forcedSubTab = ReadingsSubTab.LAB,
                     showHeaderAndSubTabs = false,
                 )
+
+                ScienceLabMode.MY_LIFE_VAULT -> {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                        Column(
+                            modifier = Modifier
+                                .widthIn(max = 820.dp)
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(16.dp),
+                        ) {
+                            MyLifeVaultSection(
+                                state = state,
+                                onSaveVaultEntry = onSaveVaultEntry,
+                                onDeleteVaultEntry = onDeleteVaultEntry,
+                                onShareToCircle = onShareVaultToCircle,
+                            )
+                            DigitalTwinArchitectureSection(
+                                state = state,
+                                onToggleTwin = onToggleDigitalTwin,
+                                onDispatchSwarmProposal = onDispatchSwarmProposal,
+                            )
+                        }
+                    }
+                }
 
                 ScienceLabMode.NEUROWEAVER_LAB -> {
                     if (chart == null) {
@@ -186,7 +227,7 @@ fun ScienceLabScreen(
                                     .widthIn(max = 820.dp)
                                     .fillMaxSize()
                                     .verticalScroll(rememberScrollState())
-                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
                             ) {
                                 NeuroWeaverSection(
                                     chart = chart,
@@ -209,7 +250,7 @@ fun ScienceLabScreen(
                                     .widthIn(max = 820.dp)
                                     .fillMaxSize()
                                     .verticalScroll(rememberScrollState())
-                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
                             ) {
                                 BeerProbabilitySection(chart = chart)
                             }
@@ -228,8 +269,8 @@ fun ScienceLabScreen(
                                 modifier = Modifier
                                     .widthIn(max = 820.dp)
                                     .fillMaxSize(),
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                                verticalArrangement = Arrangement.spacedBy(14.dp),
                             ) {
                                 item {
                                     when (mode) {
@@ -259,6 +300,7 @@ fun ScienceLabScreen(
                                             r16Store = r16Store,
                                         )
                                         ScienceLabMode.EMPIRICAL_LAB,
+                                        ScienceLabMode.MY_LIFE_VAULT,
                                         ScienceLabMode.NEUROWEAVER_LAB,
                                         ScienceLabMode.BEER_PROBABILITY -> Unit
                                     }

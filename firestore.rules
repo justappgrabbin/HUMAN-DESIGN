@@ -1,0 +1,674 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_-]+$');
+    }
+
+    function isValidTime(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isOptionalBoundedStr(data, key, maxLen) {
+      return !(key in data) || data[key] == null || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptionalNum(data, key) {
+      return !(key in data) || data[key] == null || data[key] is number;
+    }
+
+    function isValidUserRoot(d) {
+      return d.keys().hasAll(['displayName', 'updatedAt'])
+        && d.keys().hasOnly(['displayName', 'email', 'updatedAt'])
+        && d.displayName is string && d.displayName.size() >= 1 && d.displayName.size() <= 120
+        && isOptionalBoundedStr(d, 'email', 200)
+        && isValidTime(d.updatedAt);
+    }
+
+    function isValidChart(d, userId) {
+      return d.keys().hasAll([
+          'userId', 'name', 'birthDate', 'birthTime', 'timezoneId',
+          'utcOffsetMinutes', 'uncertaintyMinutes', 'nodeMode', 'primaryChart',
+          'createdAt', 'updatedAt'
+        ])
+        && d.keys().hasOnly([
+          'userId', 'name', 'birthDate', 'birthTime', 'timezoneId',
+          'utcOffsetMinutes', 'uncertaintyMinutes', 'nodeMode', 'placeLabel',
+          'latitudeDeg', 'longitudeDeg', 'primaryChart', 'createdAt', 'updatedAt'
+        ])
+        && d.userId == userId
+        && d.name is string && d.name.size() >= 1 && d.name.size() <= 100
+        && d.birthDate is string && d.birthDate.size() >= 8 && d.birthDate.size() <= 20
+        && d.birthTime is string && d.birthTime.size() >= 4 && d.birthTime.size() <= 20
+        && d.timezoneId is string && d.timezoneId.size() >= 1 && d.timezoneId.size() <= 100
+        && d.utcOffsetMinutes is int && d.utcOffsetMinutes >= -840 && d.utcOffsetMinutes <= 840
+        && d.uncertaintyMinutes is int && d.uncertaintyMinutes >= 0 && d.uncertaintyMinutes <= 1440
+        && d.nodeMode in ['true', 'mean']
+        && isOptionalBoundedStr(d, 'placeLabel', 160)
+        && isOptionalNum(d, 'latitudeDeg')
+        && isOptionalNum(d, 'longitudeDeg')
+        && d.primaryChart is bool
+        && isValidTime(d.createdAt)
+        && isValidTime(d.updatedAt);
+    }
+
+    function isValidExperiment(d, userId) {
+      return d.keys().hasAll([
+          'userId', 'chartId', 'dayNumber', 'hypothesis', 'context',
+          'somaticSignal', 'actionTaken', 'outcome', 'verdict', 'createdAt', 'updatedAt'
+        ])
+        && d.keys().hasOnly([
+          'userId', 'chartId', 'dayNumber', 'hypothesis', 'context',
+          'somaticSignal', 'actionTaken', 'outcome', 'verdict', 'createdAt', 'updatedAt'
+        ])
+        && d.userId == userId
+        && d.chartId is string && d.chartId.size() >= 1 && d.chartId.size() <= 128
+        && d.dayNumber is int && d.dayNumber >= 1 && d.dayNumber <= 3650
+        && d.hypothesis is string && d.hypothesis.size() <= 600
+        && d.context is string && d.context.size() <= 800
+        && d.somaticSignal is string && d.somaticSignal.size() <= 600
+        && d.actionTaken is string && d.actionTaken.size() <= 800
+        && d.outcome is string && d.outcome.size() <= 800
+        && d.verdict in ['observing', 'supported', 'refuted', 'inconclusive']
+        && isValidTime(d.createdAt)
+        && isValidTime(d.updatedAt);
+    }
+
+    function isValidConsultation(d, userId) {
+      return d.keys().hasAll(['userId', 'chartId', 'role', 'content', 'createdAt'])
+        && d.keys().hasOnly(['userId', 'chartId', 'role', 'content', 'mapContext', 'createdAt'])
+        && d.userId == userId
+        && d.chartId is string && d.chartId.size() >= 1 && d.chartId.size() <= 128
+        && d.role in ['user', 'model', 'assistant', 'system']
+        && d.content is string && d.content.size() >= 1 && d.content.size() <= 24000
+        && isOptionalBoundedStr(d, 'mapContext', 300)
+        && isValidTime(d.createdAt);
+    }
+
+    function isValidManual(d, userId) {
+      return d.keys().hasAll([
+          'userId', 'chartId', 'version', 'title', 'valueHierarchy',
+          'decisionPrinciples', 'coreTension', 'operatingQuestions', 'fullMarkdown',
+          'consentedForChoiceSupport', 'createdAt', 'updatedAt'
+        ])
+        && d.keys().hasOnly([
+          'userId', 'chartId', 'version', 'title', 'valueHierarchy',
+          'decisionPrinciples', 'coreTension', 'operatingQuestions', 'fullMarkdown',
+          'consentedForChoiceSupport', 'createdAt', 'updatedAt'
+        ])
+        && d.userId == userId
+        && d.chartId is string && d.chartId.size() >= 1 && d.chartId.size() <= 128
+        && d.version is int && d.version >= 1
+        && d.title is string && d.title.size() >= 1 && d.title.size() <= 200
+        && d.valueHierarchy is string && d.valueHierarchy.size() <= 4000
+        && d.decisionPrinciples is string && d.decisionPrinciples.size() <= 4000
+        && d.coreTension is string && d.coreTension.size() <= 3000
+        && d.operatingQuestions is string && d.operatingQuestions.size() <= 3000
+        && d.fullMarkdown is string && d.fullMarkdown.size() <= 32000
+        && d.consentedForChoiceSupport is bool
+        && isValidTime(d.createdAt)
+        && isValidTime(d.updatedAt);
+    }
+
+    function isValidMyLifeEntry(d, userId) {
+      return d.keys().hasAll([
+          'userId', 'layerKey', 'title', 'content', 'moodOrEnergy',
+          'tags', 'sharedToCircle', 'createdAt', 'updatedAt'
+        ])
+        && d.keys().hasOnly([
+          'userId', 'layerKey', 'title', 'content', 'moodOrEnergy',
+          'tags', 'sharedToCircle', 'createdAt', 'updatedAt'
+        ])
+        && d.userId == userId
+        && d.layerKey is string && d.layerKey.size() >= 1 && d.layerKey.size() <= 64
+        && d.title is string && d.title.size() >= 1 && d.title.size() <= 200
+        && d.content is string && d.content.size() >= 1 && d.content.size() <= 12000
+        && d.moodOrEnergy is string && d.moodOrEnergy.size() <= 120
+        && d.tags is list && d.tags.size() <= 20
+        && d.sharedToCircle is bool
+        && isValidTime(d.createdAt)
+        && isValidTime(d.updatedAt);
+    }
+
+    function isValidNotification(d, recipientUid) {
+      return d.keys().hasAll([
+          'recipientUid', 'fromUid', 'fromName', 'kind', 'title', 'body', 'targetId', 'read', 'createdAt'
+        ])
+        && d.keys().hasOnly([
+          'recipientUid', 'fromUid', 'fromName', 'kind', 'title', 'body', 'targetId', 'read', 'createdAt'
+        ])
+        && d.recipientUid == recipientUid
+        && d.fromUid is string && d.fromUid.size() >= 1 && d.fromUid.size() <= 128
+        && d.fromName is string && d.fromName.size() >= 1 && d.fromName.size() <= 120
+        && d.kind is string && d.kind.size() >= 1 && d.kind.size() <= 64
+        && d.title is string && d.title.size() >= 1 && d.title.size() <= 200
+        && d.body is string && d.body.size() <= 600
+        && d.targetId is string && d.targetId.size() <= 160
+        && d.read is bool
+        && isValidTime(d.createdAt);
+    }
+
+    function isValidBlock(d, userId, blockedUid) {
+      return d.keys().hasAll(['blockerUid', 'blockedUid', 'reason', 'createdAt'])
+        && d.keys().hasOnly(['blockerUid', 'blockedUid', 'reason', 'createdAt'])
+        && d.blockerUid == userId
+        && d.blockedUid == blockedUid
+        && d.reason is string && d.reason.size() <= 300
+        && isValidTime(d.createdAt);
+    }
+
+    function isValidResident(d, userId) {
+      return d.keys().hasAll([
+          'userId', 'displayName', 'hdType', 'authority', 'profileCode',
+          'incarnationCross', 'incarnationQuarter', 'definedCenters', 'activatedGates',
+          'sunEarthGateLines', 'draconicMeanSunGate', 'draconicTrueSunGate', 'faganSunGate',
+          'locationCity', 'timezoneId', 'utcOffsetMinutes', 'interests', 'skills',
+          'goalsAndDreams', 'energeticOffering', 'seekingSupport', 'endeavors',
+          'discoverable', 'shareLocation', 'openForExchange',
+          'digitalTwinEnabled', 'digitalTwinName', 'digitalTwinAddress', 'updatedAt'
+        ])
+        && d.keys().hasOnly([
+          'userId', 'displayName', 'hdType', 'authority', 'profileCode',
+          'incarnationCross', 'incarnationQuarter', 'definedCenters', 'activatedGates',
+          'sunEarthGateLines', 'draconicMeanSunGate', 'draconicTrueSunGate', 'faganSunGate',
+          'locationCity', 'timezoneId', 'utcOffsetMinutes', 'interests', 'skills',
+          'goalsAndDreams', 'energeticOffering', 'seekingSupport', 'endeavors',
+          'discoverable', 'shareLocation', 'openForExchange', 'avatarBase64',
+          'digitalTwinEnabled', 'digitalTwinName', 'digitalTwinAddress', 'createdAt', 'updatedAt'
+        ])
+        && d.userId == userId
+        && d.displayName is string && d.displayName.size() >= 1 && d.displayName.size() <= 120
+        && d.hdType is string && d.hdType.size() <= 64
+        && d.authority is string && d.authority.size() <= 80
+        && d.profileCode is string && d.profileCode.size() <= 20
+        && d.incarnationCross is string && d.incarnationCross.size() <= 160
+        && d.incarnationQuarter is string && d.incarnationQuarter.size() <= 64
+        && d.definedCenters is list && d.definedCenters.size() <= 9
+        && d.activatedGates is list && d.activatedGates.size() <= 64
+        && d.sunEarthGateLines is list && d.sunEarthGateLines.size() <= 16
+        && d.draconicMeanSunGate is int && d.draconicMeanSunGate >= 1 && d.draconicMeanSunGate <= 64
+        && d.draconicTrueSunGate is int && d.draconicTrueSunGate >= 1 && d.draconicTrueSunGate <= 64
+        && d.faganSunGate is int && d.faganSunGate >= 1 && d.faganSunGate <= 64
+        && d.locationCity is string && d.locationCity.size() <= 140
+        && d.timezoneId is string && d.timezoneId.size() <= 100
+        && d.utcOffsetMinutes is int && d.utcOffsetMinutes >= -840 && d.utcOffsetMinutes <= 840
+        && d.interests is list && d.interests.size() <= 30
+        && d.skills is list && d.skills.size() <= 30
+        && d.goalsAndDreams is string && d.goalsAndDreams.size() <= 1200
+        && d.energeticOffering is string && d.energeticOffering.size() <= 1200
+        && d.seekingSupport is string && d.seekingSupport.size() <= 1200
+        && d.endeavors is string && d.endeavors.size() <= 1200
+        && d.discoverable is bool
+        && d.shareLocation is bool
+        && d.openForExchange is bool
+        && isOptionalBoundedStr(d, 'avatarBase64', 320000)
+        && d.digitalTwinEnabled is bool
+        && d.digitalTwinName is string && d.digitalTwinName.size() <= 80
+        && d.digitalTwinAddress is string && d.digitalTwinAddress.size() <= 160
+        && (!('createdAt' in d) || d.createdAt == null || isValidTime(d.createdAt))
+        && isValidTime(d.updatedAt);
+    }
+
+    function isValidResonanceLink(d) {
+      return d.keys().hasAll([
+          'fromUserId', 'toUserId', 'fromName', 'toName', 'memberUids',
+          'resonanceScore', 'electromagneticChannels', 'exchangeProposal',
+          'locationNote', 'status', 'createdAt', 'updatedAt'
+        ])
+        && d.keys().hasOnly([
+          'fromUserId', 'toUserId', 'fromName', 'toName', 'memberUids',
+          'resonanceScore', 'electromagneticChannels', 'exchangeProposal',
+          'locationNote', 'status', 'createdAt', 'updatedAt'
+        ])
+        && d.fromUserId is string && d.fromUserId.size() >= 1 && d.fromUserId.size() <= 128
+        && d.toUserId is string && d.toUserId.size() >= 1 && d.toUserId.size() <= 128
+        && d.fromUserId != d.toUserId
+        && d.fromName is string && d.fromName.size() >= 1 && d.fromName.size() <= 120
+        && d.toName is string && d.toName.size() >= 1 && d.toName.size() <= 120
+        && d.memberUids is list && d.memberUids.size() == 2
+        && d.resonanceScore is int && d.resonanceScore >= 0 && d.resonanceScore <= 100
+        && d.electromagneticChannels is list && d.electromagneticChannels.size() <= 36
+        && d.exchangeProposal is string && d.exchangeProposal.size() <= 1200
+        && d.locationNote is string && d.locationNote.size() <= 200
+        && d.status in ['proposed', 'accepted', 'declined', 'completed']
+        && isValidTime(d.createdAt)
+        && isValidTime(d.updatedAt);
+    }
+
+    function isValidPost(d) {
+      return d.keys().hasAll([
+          'authorId', 'authorName', 'authorBadge', 'tag', 'bodyText',
+          'visibility', 'provenanceState', 'reactionMap', 'commentCount',
+          'createdAt', 'updatedAt'
+        ])
+        && d.keys().hasOnly([
+          'authorId', 'authorName', 'authorBadge', 'authorAvatarBase64',
+          'tag', 'bodyText', 'imageBase64', 'visibility', 'provenanceState',
+          'reactionMap', 'commentCount', 'createdAt', 'updatedAt'
+        ])
+        && d.authorId is string && d.authorId.size() >= 1 && d.authorId.size() <= 128
+        && d.authorName is string && d.authorName.size() >= 1 && d.authorName.size() <= 120
+        && d.authorBadge is string && d.authorBadge.size() <= 80
+        && isOptionalBoundedStr(d, 'authorAvatarBase64', 320000)
+        && d.tag is string && d.tag.size() <= 80
+        && d.bodyText is string && d.bodyText.size() >= 1 && d.bodyText.size() <= 4000
+        && isOptionalBoundedStr(d, 'imageBase64', 350000)
+        && d.visibility in ['public', 'private']
+        && d.provenanceState in ['HYPOTHESIS', 'SYMBOLIC_INTERPRETATION', 'DIRECT_OBSERVATION', 'VERIFIED_RESULT']
+        && d.reactionMap is map
+        && d.commentCount is int && d.commentCount >= 0
+        && isValidTime(d.createdAt)
+        && isValidTime(d.updatedAt);
+    }
+
+    function isValidComment(d) {
+      return d.keys().hasAll(['authorId', 'authorName', 'text', 'createdAt'])
+        && d.keys().hasOnly(['authorId', 'authorName', 'text', 'createdAt'])
+        && d.authorId is string && d.authorId.size() >= 1 && d.authorId.size() <= 128
+        && d.authorName is string && d.authorName.size() >= 1 && d.authorName.size() <= 120
+        && d.text is string && d.text.size() >= 1 && d.text.size() <= 1200
+        && isValidTime(d.createdAt);
+    }
+
+    function isValidStory(d) {
+      return d.keys().hasAll([
+          'authorId', 'authorName', 'authorBadge', 'headline', 'bodyText',
+          'ringSegments', 'visibility', 'createdAt'
+        ])
+        && d.keys().hasOnly([
+          'authorId', 'authorName', 'authorBadge', 'headline', 'bodyText',
+          'imageBase64', 'ringSegments', 'visibility', 'createdAt'
+        ])
+        && d.authorId is string && d.authorId.size() >= 1 && d.authorId.size() <= 128
+        && d.authorName is string && d.authorName.size() >= 1 && d.authorName.size() <= 120
+        && d.authorBadge is string && d.authorBadge.size() <= 80
+        && d.headline is string && d.headline.size() >= 1 && d.headline.size() <= 140
+        && d.bodyText is string && d.bodyText.size() >= 1 && d.bodyText.size() <= 1500
+        && isOptionalBoundedStr(d, 'imageBase64', 350000)
+        && d.ringSegments is int && d.ringSegments >= 1 && d.ringSegments <= 12
+        && d.visibility in ['public', 'private']
+        && isValidTime(d.createdAt);
+    }
+
+    function isValidChannelMessage(d, channelId) {
+      return d.keys().hasAll(['channelId', 'senderId', 'senderName', 'text', 'createdAt'])
+        && d.keys().hasOnly(['channelId', 'senderId', 'senderName', 'text', 'imageBase64', 'createdAt'])
+        && d.channelId == channelId
+        && d.senderId is string && d.senderId.size() >= 1 && d.senderId.size() <= 128
+        && d.senderName is string && d.senderName.size() >= 1 && d.senderName.size() <= 120
+        && d.text is string && d.text.size() <= 2000
+        && isOptionalBoundedStr(d, 'imageBase64', 350000)
+        && isValidTime(d.createdAt);
+    }
+
+    function isValidDmThread(d) {
+      return d.keys().hasAll(['memberUids', 'memberNames', 'lastMessageText', 'updatedAt'])
+        && d.keys().hasOnly(['memberUids', 'memberNames', 'lastMessageText', 'updatedAt'])
+        && d.memberUids is list && d.memberUids.size() == 2
+        && d.memberNames is map
+        && d.lastMessageText is string && d.lastMessageText.size() <= 400
+        && isValidTime(d.updatedAt);
+    }
+
+    function isValidDmMessage(d, threadId) {
+      return d.keys().hasAll(['threadId', 'senderId', 'senderName', 'text', 'createdAt'])
+        && d.keys().hasOnly(['threadId', 'senderId', 'senderName', 'text', 'imageBase64', 'createdAt'])
+        && d.threadId == threadId
+        && d.senderId is string && d.senderId.size() >= 1 && d.senderId.size() <= 128
+        && d.senderName is string && d.senderName.size() >= 1 && d.senderName.size() <= 120
+        && d.text is string && d.text.size() <= 2000
+        && isOptionalBoundedStr(d, 'imageBase64', 350000)
+        && isValidTime(d.createdAt);
+    }
+
+    function isValidPod(d) {
+      return d.keys().hasAll([
+          'ownerUid', 'name', 'purpose', 'focusDomain', 'visibility',
+          'neededSkills', 'openPositions', 'pentaGatesCovered', 'memberUids',
+          'createdAt', 'updatedAt'
+        ])
+        && d.keys().hasOnly([
+          'ownerUid', 'name', 'purpose', 'focusDomain', 'visibility',
+          'neededSkills', 'openPositions', 'pentaGatesCovered', 'memberUids',
+          'createdAt', 'updatedAt'
+        ])
+        && d.ownerUid is string && d.ownerUid.size() >= 1 && d.ownerUid.size() <= 128
+        && d.name is string && d.name.size() >= 1 && d.name.size() <= 120
+        && d.purpose is string && d.purpose.size() >= 1 && d.purpose.size() <= 1200
+        && d.focusDomain is string && d.focusDomain.size() >= 1 && d.focusDomain.size() <= 100
+        && d.visibility in ['public', 'invite_only']
+        && d.neededSkills is list && d.neededSkills.size() <= 30
+        && d.openPositions is list && d.openPositions.size() <= 20
+        && d.pentaGatesCovered is list && d.pentaGatesCovered.size() <= 16
+        && d.memberUids is list && d.memberUids.size() >= 1 && d.memberUids.size() <= 50
+        && isValidTime(d.createdAt)
+        && isValidTime(d.updatedAt);
+    }
+
+    function isValidPodMember(d, memberUid) {
+      return d.keys().hasAll(['uid', 'displayName', 'role', 'hdType', 'skills', 'activatedGates', 'joinedAt'])
+        && d.keys().hasOnly(['uid', 'displayName', 'role', 'hdType', 'skills', 'activatedGates', 'joinedAt'])
+        && d.uid == memberUid
+        && d.displayName is string && d.displayName.size() >= 1 && d.displayName.size() <= 120
+        && d.role in ['owner', 'admin', 'member']
+        && d.hdType is string && d.hdType.size() <= 64
+        && d.skills is list && d.skills.size() <= 30
+        && d.activatedGates is list && d.activatedGates.size() <= 64
+        && isValidTime(d.joinedAt);
+    }
+
+    function isValidPodMessage(d, podId) {
+      return d.keys().hasAll(['podId', 'senderId', 'senderName', 'text', 'createdAt'])
+        && d.keys().hasOnly(['podId', 'senderId', 'senderName', 'text', 'createdAt'])
+        && d.podId == podId
+        && d.senderId is string && d.senderId.size() >= 1 && d.senderId.size() <= 128
+        && d.senderName is string && d.senderName.size() >= 1 && d.senderName.size() <= 120
+        && d.text is string && d.text.size() >= 1 && d.text.size() <= 2000
+        && isValidTime(d.createdAt);
+    }
+
+    function isValidPodResource(d, podId) {
+      return d.keys().hasAll(['podId', 'authorId', 'authorName', 'kind', 'title', 'summary', 'provenanceState', 'createdAt'])
+        && d.keys().hasOnly(['podId', 'authorId', 'authorName', 'kind', 'title', 'summary', 'provenanceState', 'createdAt'])
+        && d.podId == podId
+        && d.authorId is string && d.authorId.size() >= 1 && d.authorId.size() <= 128
+        && d.authorName is string && d.authorName.size() >= 1 && d.authorName.size() <= 120
+        && d.kind in ['EXPERIMENT', 'FINDING', 'RESOURCE', 'ENDEAVOR', 'OPEN_POSITION']
+        && d.title is string && d.title.size() >= 1 && d.title.size() <= 200
+        && d.summary is string && d.summary.size() >= 1 && d.summary.size() <= 4000
+        && d.provenanceState in ['HYPOTHESIS', 'SYMBOLIC_INTERPRETATION', 'DIRECT_OBSERVATION', 'VERIFIED_RESULT']
+        && isValidTime(d.createdAt);
+    }
+
+    function isValidReport(d) {
+      return d.keys().hasAll(['reporterUid', 'targetType', 'targetId', 'reason', 'createdAt'])
+        && d.keys().hasOnly(['reporterUid', 'targetType', 'targetId', 'reason', 'createdAt'])
+        && d.reporterUid is string && d.reporterUid.size() >= 1 && d.reporterUid.size() <= 128
+        && d.targetType in ['post', 'resident', 'message', 'pod']
+        && d.targetId is string && d.targetId.size() >= 1 && d.targetId.size() <= 160
+        && d.reason is string && d.reason.size() >= 1 && d.reason.size() <= 600
+        && isValidTime(d.createdAt);
+    }
+
+    function getPodData(podId) {
+      return get(/databases/$(database)/documents/pods/$(podId)).data;
+    }
+
+    function isPodMember(podId) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/pods/$(podId))
+        && request.auth.uid in getPodData(podId).memberUids;
+    }
+
+    function isPodOwner(podId) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/pods/$(podId))
+        && getPodData(podId).ownerUid == request.auth.uid;
+    }
+
+    function isPodAdmin(podId) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/pods/$(podId)/members/$(request.auth.uid))
+        && get(/databases/$(database)/documents/pods/$(podId)/members/$(request.auth.uid)).data.role in ['owner', 'admin'];
+    }
+
+    function isDmParticipant(threadId) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/dm_threads/$(threadId))
+        && request.auth.uid in get(/databases/$(database)/documents/dm_threads/$(threadId)).data.memberUids;
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if isOwner(userId);
+      allow create, update: if isOwner(userId) && isValidId(userId) && isValidUserRoot(request.resource.data);
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /charts/{chartId} {
+        allow get: if isOwner(userId) && isValidId(chartId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(chartId) && isValidChart(request.resource.data, userId);
+        allow update: if isOwner(userId) && isValidId(chartId) && isValidChart(request.resource.data, userId);
+        allow delete: if isOwner(userId) && isValidId(chartId);
+      }
+
+      match /experiments/{experimentId} {
+        allow get: if isOwner(userId) && isValidId(experimentId);
+        allow list: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidId(experimentId) && isValidExperiment(request.resource.data, userId);
+        allow delete: if isOwner(userId) && isValidId(experimentId);
+      }
+
+      match /consultations/{messageId} {
+        allow get: if isOwner(userId) && isValidId(messageId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(messageId) && isValidConsultation(request.resource.data, userId);
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(messageId);
+      }
+
+      match /manuals/{manualId} {
+        allow get: if isOwner(userId) && isValidId(manualId);
+        allow list: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidId(manualId) && isValidManual(request.resource.data, userId);
+        allow delete: if isOwner(userId) && isValidId(manualId);
+      }
+
+      match /my_life/{entryId} {
+        allow get: if isOwner(userId) && isValidId(entryId);
+        allow list: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidId(entryId) && isValidMyLifeEntry(request.resource.data, userId);
+        allow delete: if isOwner(userId) && isValidId(entryId);
+      }
+
+      match /notifications/{notificationId} {
+        allow get: if isOwner(userId) && isValidId(notificationId);
+        allow list: if isOwner(userId);
+        allow create: if isSignedIn() && isValidId(userId) && isValidId(notificationId)
+          && request.resource.data.fromUid == request.auth.uid
+          && isValidNotification(request.resource.data, userId);
+        allow update: if isOwner(userId) && isValidId(notificationId)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read'])
+          && request.resource.data.read is bool;
+        allow delete: if isOwner(userId) && isValidId(notificationId);
+      }
+
+      match /blocks/{blockedUid} {
+        allow get: if isOwner(userId) && isValidId(blockedUid);
+        allow list: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidId(blockedUid) && isValidBlock(request.resource.data, userId, blockedUid);
+        allow delete: if isOwner(userId) && isValidId(blockedUid);
+      }
+    }
+
+    match /residents/{userId} {
+      allow get: if isSignedIn() && isValidId(userId)
+        && (resource == null || resource.data.discoverable == true || isOwner(userId));
+      allow list: if isSignedIn() && resource.data.discoverable == true;
+      allow create, update: if isOwner(userId) && isValidId(userId) && isValidResident(request.resource.data, userId);
+      allow delete: if isOwner(userId) && isValidId(userId);
+    }
+
+    match /resonance_links/{linkId} {
+      allow get: if isSignedIn() && isValidId(linkId)
+        && (resource == null || request.auth.uid in resource.data.memberUids);
+      allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+      allow create: if isSignedIn() && isValidId(linkId)
+        && request.resource.data.fromUserId == request.auth.uid
+        && request.auth.uid in request.resource.data.memberUids
+        && request.resource.data.toUserId in request.resource.data.memberUids
+        && request.resource.data.status == 'proposed'
+        && isValidResonanceLink(request.resource.data);
+      allow update: if isSignedIn() && isValidId(linkId)
+        && request.auth.uid in resource.data.memberUids
+        && request.resource.data.fromUserId == resource.data.fromUserId
+        && request.resource.data.toUserId == resource.data.toUserId
+        && request.resource.data.memberUids == resource.data.memberUids
+        && isValidResonanceLink(request.resource.data);
+      allow delete: if isSignedIn() && isValidId(linkId) && request.auth.uid in resource.data.memberUids;
+    }
+
+    match /posts/{postId} {
+      allow get: if isSignedIn() && isValidId(postId)
+        && (resource == null || resource.data.visibility == 'public' || resource.data.authorId == request.auth.uid);
+      allow list: if isSignedIn()
+        && (resource.data.visibility == 'public' || resource.data.authorId == request.auth.uid);
+      allow create: if isSignedIn() && isValidId(postId)
+        && request.resource.data.authorId == request.auth.uid
+        && isValidPost(request.resource.data);
+      allow update: if isSignedIn() && isValidId(postId)
+        && request.resource.data.authorId == resource.data.authorId
+        && isValidPost(request.resource.data)
+        && (resource.data.authorId == request.auth.uid
+          || (resource.data.visibility == 'public'
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactionMap', 'commentCount', 'updatedAt'])));
+      allow delete: if isSignedIn() && isValidId(postId) && resource.data.authorId == request.auth.uid;
+
+      match /comments/{commentId} {
+        allow get: if isSignedIn() && isValidId(postId) && isValidId(commentId)
+          && (get(/databases/$(database)/documents/posts/$(postId)).data.visibility == 'public'
+              || get(/databases/$(database)/documents/posts/$(postId)).data.authorId == request.auth.uid);
+        allow list: if isSignedIn() && isValidId(postId)
+          && (get(/databases/$(database)/documents/posts/$(postId)).data.visibility == 'public'
+              || get(/databases/$(database)/documents/posts/$(postId)).data.authorId == request.auth.uid);
+        allow create: if isSignedIn() && isValidId(postId) && isValidId(commentId)
+          && (get(/databases/$(database)/documents/posts/$(postId)).data.visibility == 'public'
+              || get(/databases/$(database)/documents/posts/$(postId)).data.authorId == request.auth.uid)
+          && request.resource.data.authorId == request.auth.uid
+          && isValidComment(request.resource.data);
+        allow update: if false;
+        allow delete: if isSignedIn() && isValidId(postId) && isValidId(commentId)
+          && (resource.data.authorId == request.auth.uid
+              || get(/databases/$(database)/documents/posts/$(postId)).data.authorId == request.auth.uid);
+      }
+    }
+
+    match /stories/{storyId} {
+      allow get: if isSignedIn() && isValidId(storyId)
+        && (resource == null || resource.data.visibility == 'public' || resource.data.authorId == request.auth.uid);
+      allow list: if isSignedIn()
+        && (resource.data.visibility == 'public' || resource.data.authorId == request.auth.uid);
+      allow create: if isSignedIn() && isValidId(storyId)
+        && request.resource.data.authorId == request.auth.uid
+        && isValidStory(request.resource.data);
+      allow update, delete: if isSignedIn() && isValidId(storyId) && resource.data.authorId == request.auth.uid;
+    }
+
+    match /channels/{channelId}/messages/{messageId} {
+      allow get: if isSignedIn() && isValidId(channelId) && isValidId(messageId);
+      allow list: if isSignedIn() && isValidId(channelId);
+      allow create: if isSignedIn() && isValidId(channelId) && isValidId(messageId)
+        && request.resource.data.senderId == request.auth.uid
+        && isValidChannelMessage(request.resource.data, channelId);
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(channelId) && isValidId(messageId)
+        && resource.data.senderId == request.auth.uid;
+    }
+
+    match /dm_threads/{threadId} {
+      allow get: if isSignedIn() && isValidId(threadId)
+        && (resource == null || request.auth.uid in resource.data.memberUids);
+      allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+      allow create: if isSignedIn() && isValidId(threadId)
+        && request.auth.uid in request.resource.data.memberUids
+        && isValidDmThread(request.resource.data);
+      allow update: if isSignedIn() && isValidId(threadId)
+        && request.auth.uid in resource.data.memberUids
+        && request.resource.data.memberUids == resource.data.memberUids
+        && isValidDmThread(request.resource.data);
+      allow delete: if isSignedIn() && isValidId(threadId) && request.auth.uid in resource.data.memberUids;
+
+      match /messages/{messageId} {
+        allow get, list: if isSignedIn() && isValidId(threadId) && isDmParticipant(threadId);
+        allow create: if isSignedIn() && isValidId(threadId) && isValidId(messageId)
+          && isDmParticipant(threadId)
+          && request.resource.data.senderId == request.auth.uid
+          && isValidDmMessage(request.resource.data, threadId);
+        allow update: if false;
+        allow delete: if isSignedIn() && isValidId(threadId) && isValidId(messageId)
+          && isDmParticipant(threadId) && resource.data.senderId == request.auth.uid;
+      }
+    }
+
+    match /pods/{podId} {
+      allow get: if isSignedIn() && isValidId(podId)
+        && (resource == null || resource.data.visibility == 'public' || request.auth.uid in resource.data.memberUids);
+      allow list: if isSignedIn()
+        && (resource.data.visibility == 'public' || request.auth.uid in resource.data.memberUids);
+      allow create: if isSignedIn() && isValidId(podId)
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.auth.uid in request.resource.data.memberUids
+        && isValidPod(request.resource.data);
+      allow update: if isSignedIn() && isValidId(podId)
+        && request.resource.data.ownerUid == resource.data.ownerUid
+        && isValidPod(request.resource.data)
+        && (resource.data.ownerUid == request.auth.uid
+          || isPodAdmin(podId)
+          || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberUids', 'updatedAt'])
+              && ((resource.data.visibility == 'public' && request.auth.uid in request.resource.data.memberUids)
+                  || (request.auth.uid in resource.data.memberUids && !(request.auth.uid in request.resource.data.memberUids)))));
+      allow delete: if isSignedIn() && isValidId(podId) && resource.data.ownerUid == request.auth.uid;
+
+      match /members/{memberUid} {
+        allow get, list: if isSignedIn() && isValidId(podId)
+          && (getPodData(podId).visibility == 'public' || isPodMember(podId));
+        allow create: if isSignedIn() && isValidId(podId) && isValidId(memberUid)
+          && isValidPodMember(request.resource.data, memberUid)
+          && ((memberUid == request.auth.uid && isPodOwner(podId) && request.resource.data.role == 'owner')
+            || (memberUid == request.auth.uid && getPodData(podId).visibility == 'public' && request.resource.data.role == 'member')
+            || ((isPodOwner(podId) || isPodAdmin(podId)) && request.resource.data.role in ['admin', 'member']));
+        allow update: if isSignedIn() && isValidId(podId) && isValidId(memberUid)
+          && (isPodOwner(podId) || isPodAdmin(podId))
+          && request.resource.data.role in ['admin', 'member']
+          && isValidPodMember(request.resource.data, memberUid);
+        allow delete: if isSignedIn() && isValidId(podId) && isValidId(memberUid)
+          && (memberUid == request.auth.uid || isPodOwner(podId) || isPodAdmin(podId));
+      }
+
+      match /messages/{messageId} {
+        allow get, list: if isSignedIn() && isValidId(podId) && isPodMember(podId);
+        allow create: if isSignedIn() && isValidId(podId) && isValidId(messageId)
+          && isPodMember(podId)
+          && request.resource.data.senderId == request.auth.uid
+          && isValidPodMessage(request.resource.data, podId);
+        allow update: if false;
+        allow delete: if isSignedIn() && isValidId(podId) && isValidId(messageId)
+          && (resource.data.senderId == request.auth.uid || isPodOwner(podId));
+      }
+
+      match /resources/{resourceId} {
+        allow get, list: if isSignedIn() && isValidId(podId)
+          && (getPodData(podId).visibility == 'public' || isPodMember(podId));
+        allow create: if isSignedIn() && isValidId(podId) && isValidId(resourceId)
+          && isPodMember(podId)
+          && request.resource.data.authorId == request.auth.uid
+          && isValidPodResource(request.resource.data, podId);
+        allow update, delete: if isSignedIn() && isValidId(podId) && isValidId(resourceId)
+          && isPodMember(podId)
+          && (resource.data.authorId == request.auth.uid || isPodOwner(podId) || isPodAdmin(podId));
+      }
+    }
+
+    match /reports/{reportId} {
+      allow get: if isSignedIn() && isValidId(reportId) && resource.data.reporterUid == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.reporterUid == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(reportId)
+        && request.resource.data.reporterUid == request.auth.uid
+        && isValidReport(request.resource.data);
+      allow update, delete: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

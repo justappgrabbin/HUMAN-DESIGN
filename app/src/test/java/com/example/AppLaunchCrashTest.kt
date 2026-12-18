@@ -8,11 +8,13 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.RuleChain
+import org.junit.rules.TestWatcher
+import org.junit.runner.Description
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -21,8 +23,20 @@ import org.robolectric.annotation.Config
 @Config(sdk = [36])
 class AppLaunchCrashTest {
 
+    private val composeRule = createAndroidComposeRule<MainActivity>()
+
     @get:Rule
-    val composeRule = createAndroidComposeRule<MainActivity>()
+    val ruleChain: RuleChain = RuleChain
+        .outerRule(object : TestWatcher() {
+            override fun starting(description: Description) {
+                TestAuthBridge.overrideUidForUnitTests = "test_resident_1"
+            }
+
+            override fun finished(description: Description) {
+                TestAuthBridge.overrideUidForUnitTests = null
+            }
+        })
+        .around(composeRule)
 
     private fun pressBack() {
         composeRule.runOnUiThread {
@@ -51,6 +65,15 @@ class AppLaunchCrashTest {
         composeRule.waitUntil(timeoutMillis = 15_000) {
             composeRule.onAllNodesWithTag("bg_view_dropdown").fetchSemanticsNodes().isNotEmpty()
         }
+        composeRule.waitForIdle()
+
+        // Exercise Minimal Focus mode toggle chip (on -> essential views, then off -> full 18 views)
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithTag("bg_focus_mode_toggle").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("bg_focus_mode_toggle").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("bg_focus_mode_toggle").performClick()
         composeRule.waitForIdle()
 
         // Exercise Zodiac Frame & BodyGraph Layer Filter dropdowns, then inspect canvas
@@ -183,9 +206,17 @@ class AppLaunchCrashTest {
         pressBack()
         composeRule.waitForIdle()
 
-        // Switch to RESONANCE top tab (swapped from Readings) and exercise Resonance dropdown
+        // Switch to RESONANCE top tab and exercise Resident Identity, Pods, Opportunity, Social, Synastry, Penta
         composeRule.onNodeWithTag("nav_tab_resonance").performClick()
         composeRule.waitForIdle()
+        selectDropdownOption("resonance_mode_dropdown", "res_tab_resident_identity")
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithTag("resident_save_button").fetchSemanticsNodes().isNotEmpty()
+        }
+        selectDropdownOption("resonance_mode_dropdown", "res_tab_pods")
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithTag("create_pod_button").fetchSemanticsNodes().isNotEmpty()
+        }
         selectDropdownOption("resonance_mode_dropdown", "res_tab_opportunity")
         composeRule.onNodeWithTag("opp_discover_button").performScrollTo().performClick()
         composeRule.waitForIdle()
@@ -210,9 +241,14 @@ class AppLaunchCrashTest {
         selectDropdownOption("resonance_mode_dropdown", "res_tab_penta")
         selectDropdownOption("resonance_mode_dropdown", "res_tab_directory")
 
-        // Switch to SCIENCE top tab (swapped from Cycles) and exercise Science Lab + AutoMind 1.6 dropdown
+        // Switch to SCIENCE top tab and exercise My Life Vault + Digital Twin + AutoMind 1.6 dropdown
         composeRule.onNodeWithTag("nav_tab_science").performClick()
         composeRule.waitForIdle()
+        selectDropdownOption("science_mode_dropdown", "science_tab_my_life_vault")
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithTag("digital_twin_section").fetchSemanticsNodes().isNotEmpty()
+        }
+
         selectDropdownOption("science_mode_dropdown", "science_tab_matter_lab")
         composeRule.onNodeWithTag("matter_search_button").performClick()
         composeRule.waitForIdle()

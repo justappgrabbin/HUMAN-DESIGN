@@ -68,6 +68,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.engine.CalculatedChart
+import com.example.engine.ZodiacFrame
 import com.example.firebase.LabFrameCategory
 import com.example.firebase.SelfManualProfile
 import com.example.firebase.StudyLibraryStore
@@ -75,6 +76,7 @@ import com.example.ui.components.DropdownOption
 import com.example.ui.components.GroupedDropdownSelector
 import com.example.ui.viewmodel.AiConsultantUiState
 import com.example.ui.viewmodel.AiStreamState
+import com.example.ui.viewmodel.AtlasUiState
 import com.example.ui.viewmodel.ConsultantMode
 import com.example.ui.viewmodel.DraftSelfManual
 import com.example.ui.viewmodel.ResonanceDistilledDraft
@@ -111,6 +113,9 @@ fun AiConsultantScreen(
     onSaveClaimToLab: (LabFrameCategory, String, String, Int) -> Unit,
     onClearChat: () -> Unit,
     onDismissInfo: () -> Unit,
+    atlasState: AtlasUiState? = null,
+    onToggleDigitalTwin: (Boolean, String, ZodiacFrame) -> Unit = { _, _, _ -> },
+    onDispatchSwarmProposal: (String, String, Boolean) -> Unit = { _, _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -118,6 +123,7 @@ fun AiConsultantScreen(
     var showChoiceForm by remember { mutableStateOf(false) }
     var showNoteDialog by remember { mutableStateOf(false) }
     var showStudyLibraryExpanded by remember { mutableStateOf(false) }
+    var showTwinArchitecture by remember { mutableStateOf(false) }
     var viewedManual by remember { mutableStateOf<SelfManualProfile?>(null) }
     var claimSeedText by remember { mutableStateOf<String?>(null) }
 
@@ -161,15 +167,31 @@ fun AiConsultantScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Personal Consultant & Coach", style = MaterialTheme.typography.headlineSmall)
+                Text("Personal Consultant & Coach", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+                if (atlasState != null) {
+                    FilterChip(
+                        selected = showTwinArchitecture,
+                        onClick = { showTwinArchitecture = !showTwinArchitecture },
+                        label = { Text("Mirror Twin") },
+                        modifier = Modifier.testTag("consultant_twin_toggle"),
+                    )
+                }
                 if (state.messages.isNotEmpty()) {
                     TextButton(
                         onClick = onClearChat,
                         modifier = Modifier.testTag("clear_chat_button"),
                     ) {
-                        Text("Clear Thread")
+                        Text("Clear")
                     }
                 }
+            }
+
+            if (showTwinArchitecture && atlasState != null) {
+                DigitalTwinArchitectureSection(
+                    state = atlasState,
+                    onToggleTwin = onToggleDigitalTwin,
+                    onDispatchSwarmProposal = onDispatchSwarmProposal,
+                )
             }
 
             GroupedDropdownSelector(

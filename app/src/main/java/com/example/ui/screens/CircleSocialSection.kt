@@ -33,15 +33,20 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AddPhotoAlternate
+import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Forum
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -53,9 +58,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -75,14 +80,22 @@ import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.engine.CalculatedChart
 import com.example.engine.DailyHoroscopeEngine
+import com.example.firebase.CloudPostRecord
+import com.example.firebase.FirestoreSocialAndPodsRepository
+import com.example.firebase.MediaEncodingHelper
 import com.example.firebase.OpportunityAndSocialStore
+import com.example.firebase.ProvenanceEvidenceState
 import com.example.firebase.SavedChart
+import com.example.firebase.SocialChatMessage
+import com.example.firebase.SocialCommentEntry
 import com.example.firebase.SocialPostEntry
 import com.example.firebase.SocialReactionKind
 import com.example.firebase.SocialStoryEntry
 import com.example.ui.components.DropdownOption
 import com.example.ui.components.GroupedDropdownSelector
+import com.example.ui.viewmodel.AtlasUiState
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -95,7 +108,7 @@ enum class SocialSubMode(
 ) {
     FEED_STORIES("Feed & Circular Stories", "Story status rings, media posts & multi-reaction comments", "social_sub_feed"),
     PUBLIC_CHANNELS("Public Channels", "Live topic chat rooms across the Resonance community", "social_sub_channels"),
-    DIRECT_MESSAGES("Direct Messages", "Personal 1-on-1 conversations with your Saved Circle", "social_sub_dm"),
+    DIRECT_MESSAGES("Direct Messages", "Personal 1-on-1 conversations with your Circle & Network peers", "social_sub_dm"),
 }
 
 private data class PublicRoomDef(val id: String, val label: String, val topic: String)
@@ -113,20 +126,84 @@ fun CircleSocialSection(
     savedCharts: List<SavedChart>,
     store: OpportunityAndSocialStore,
     modifier: Modifier = Modifier,
+    state: AtlasUiState? = null,
+    socialRepo: FirestoreSocialAndPodsRepository? = null,
+    onShowMessage: (String) -> Unit = {},
+    onBlockResident: (String, String) -> Unit = { _, _ -> },
+    onReportContent: (String, String, String) -> Unit = { _, _, _ -> },
+    onMarkNotificationRead: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val snap by store.stateFlow.collectAsStateWithLifecycle()
+
+    val isCloud = socialRepo != null && state?.cloudSyncActive == true
+    val currentUid = state?.currentUserId ?: "local-guest"
+    val blockedUids = state?.blockedUids ?: emptySet()
+    val currentAuthorName = state?.ownResidentProfile?.displayName?.ifBlank { null }
+        ?: state?.selfResonanceBeacon?.displayName?.ifBlank { null }
+        ?: chart.input.name
+    val currentAuthorBadge = "${chart.type.name} · ${chart.profile.code}"
+    val currentAvatarBase64 = state?.ownResidentProfile?.avatarBase64
 
     var subModeName by rememberSaveable { mutableStateOf(SocialSubMode.FEED_STORIES.name) }
     val subMode = SocialSubMode.entries.firstOrNull { it.name == subModeName } ?: SocialSubMode.FEED_STORIES
 
     var activeRoomId by rememberSaveable { mutableStateOf(PUBLIC_ROOMS.first().id) }
-    val peers = remember(savedCharts) { savedCharts }
-    var activePeerId by rememberSaveable { mutableStateOf(peers.firstOrNull()?.id ?: "self") }
+    val cloudPeers = remember(state?.discoverableResidents, currentUid, blockedUids) {
+        state?.discoverableResidents.orEmpty().filter { it.userId != currentUid && it.userId !in blockedUids }
+    }
+    var activeCloudPeerUid by rememberSaveable(cloudPeers) {
+        mutableStateOf(cloudPeers.firstOrNull()?.userId ?: "")
+    }
+    var activeLocalPeerId by rememberSaveable { mutableStateOf(savedCharts.firstOrNull()?.id ?: "self") }
 
-    // Seed an initial chart-grounded story ring & transit post only when store is completely empty
-    LaunchedEffect(chart.input.name) {
-        if (snap.stories.isEmpty() && snap.posts.isEmpty()) {
+    val cloudPostsRaw by if (isCloud && socialRepo != null) {
+        socialRepo.observeCircleFeed(currentUid).collectAsStateWithLifecycle(initialValue = emptyList())
+    } else {
+        remember { mutableStateOf(emptyList()) }
+    }
+    val cloudStoriesRaw by if (isCloud && socialRepo != null) {
+        socialRepo.observeStories(currentUid).collectAsStateWithLifecycle(initialValue = emptyList())
+    } else {
+        remember { mutableStateOf(emptyList()) }
+    }
+    val cloudChannelMsgsRaw by if (isCloud && socialRepo != null) {
+        socialRepo.observeChannelMessages(activeRoomId).collectAsStateWithLifecycle(initialValue = emptyList())
+    } else {
+        remember { mutableStateOf(emptyList()) }
+    }
+    val cloudDmMsgsRaw by if (isCloud && socialRepo != null && activeCloudPeerUid.isNotBlank()) {
+        socialRepo.observeDmMessages(currentUid, activeCloudPeerUid).collectAsStateWithLifecycle(initialValue = emptyList())
+    } else {
+        remember { mutableStateOf(emptyList()) }
+    }
+
+    var viewedCloudStoryIds by remember { mutableStateOf(setOf<String>()) }
+    val storiesList = remember(isCloud, cloudStoriesRaw, snap.stories, blockedUids, viewedCloudStoryIds) {
+        if (isCloud) {
+            cloudStoriesRaw
+                .filter { it.authorId !in blockedUids }
+                .map { it.toSocialStoryEntry(it.id in viewedCloudStoryIds) }
+        } else {
+            snap.stories
+        }
+    }
+
+    val cloudPostById = remember(cloudPostsRaw) { cloudPostsRaw.associateBy { it.id } }
+    val postsList = remember(isCloud, cloudPostsRaw, snap.posts, blockedUids, currentUid) {
+        if (isCloud) {
+            cloudPostsRaw
+                .filter { it.authorId !in blockedUids }
+                .map { it.toSocialPostEntry(currentUid = currentUid) }
+        } else {
+            snap.posts
+        }
+    }
+
+    // Seed local store only in offline/local mode
+    LaunchedEffect(chart.input.name, isCloud) {
+        if (!isCloud && snap.stories.isEmpty() && snap.posts.isEmpty()) {
             val horo = withContext(Dispatchers.Default) {
                 DailyHoroscopeEngine.buildDailyHoroscope(chart, context = context)
             }
@@ -163,10 +240,14 @@ fun CircleSocialSection(
 
     var viewingStoryIdx by remember { mutableStateOf<Int?>(null) }
     var showStoryCreator by remember { mutableStateOf(false) }
+    var showNotificationsDialog by remember { mutableStateOf(false) }
+    var reportingTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
+
+    val unreadCount = state?.notifications.orEmpty().count { !it.read }
 
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         // Social Navigation Header
         Card(
@@ -176,8 +257,31 @@ fun CircleSocialSection(
                 .fillMaxWidth()
                 .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large),
         ) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Circle Social, Stories & Messaging", style = MaterialTheme.typography.titleLarge)
+            Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Circle Social, Stories & Messaging", style = MaterialTheme.typography.titleLarge)
+                        Text(
+                            text = if (isCloud) "Cloud Firestore Live Network · Signed in as $currentAuthorName" else "Local Circle Mode (sign in for cloud sync)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    if (isCloud) {
+                        OutlinedButton(
+                            onClick = { showNotificationsDialog = true },
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("social_notifications_btn"),
+                        ) {
+                            Icon(Icons.Outlined.Notifications, contentDescription = "Notifications", modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (unreadCount > 0) "$unreadCount" else "Alerts")
+                        }
+                    }
+                }
                 GroupedDropdownSelector(
                     categoryLabel = "Social Space",
                     selectedValue = subMode,
@@ -196,7 +300,7 @@ fun CircleSocialSection(
 
         when (subMode) {
             SocialSubMode.FEED_STORIES -> {
-                // Circular Status Rings Row (CircularStatusView style)
+                // Circular Status Rings Row
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     shape = MaterialTheme.shapes.large,
@@ -204,7 +308,7 @@ fun CircleSocialSection(
                         .fillMaxWidth()
                         .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large),
                 ) {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("Circle Stories", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                         LazyRow(
                             horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -233,15 +337,19 @@ fun CircleSocialSection(
                                     Text("Your Story", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
                                 }
                             }
-                            items(snap.stories.indices.toList()) { idx ->
-                                val story = snap.stories[idx]
+                            items(storiesList.indices.toList()) { idx ->
+                                val story = storiesList[idx]
                                 Column(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     modifier = Modifier
                                         .widthIn(max = 76.dp)
                                         .clip(MaterialTheme.shapes.small)
                                         .clickable {
-                                            store.markStoryViewed(story.id)
+                                            if (isCloud) {
+                                                viewedCloudStoryIds = viewedCloudStoryIds + story.id
+                                            } else {
+                                                store.markStoryViewed(story.id)
+                                            }
                                             viewingStoryIdx = idx
                                         }
                                         .padding(4.dp)
@@ -265,9 +373,10 @@ fun CircleSocialSection(
                     }
                 }
 
-                // Post Composer with Zero-Permission Photo Picker
+                // Post Composer with Zero-Permission Photo Picker & Visibility Control
                 var postText by rememberSaveable { mutableStateOf("") }
                 var postTag by rememberSaveable { mutableStateOf("Transit Reflection") }
+                var postVisibility by rememberSaveable { mutableStateOf("public") }
                 var postPhotoUri by rememberSaveable { mutableStateOf<String?>(null) }
                 val photoPicker = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.PickVisualMedia(),
@@ -282,7 +391,7 @@ fun CircleSocialSection(
                         .fillMaxWidth()
                         .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large),
                 ) {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("Share Update to Feed", style = MaterialTheme.typography.titleSmall)
                         OutlinedTextField(
                             value = postText,
@@ -291,6 +400,27 @@ fun CircleSocialSection(
                             minLines = 2,
                             modifier = Modifier.fillMaxWidth().testTag("social_post_input"),
                         )
+                        if (isCloud) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                FilterChip(
+                                    selected = postVisibility == "public",
+                                    onClick = { postVisibility = "public" },
+                                    leadingIcon = { Icon(Icons.Outlined.Public, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                    label = { Text("Public Circle") },
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                )
+                                FilterChip(
+                                    selected = postVisibility == "private",
+                                    onClick = { postVisibility = "private" },
+                                    leadingIcon = { Icon(Icons.Outlined.Lock, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                    label = { Text("Private Only Me") },
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                )
+                            }
+                        }
                         postPhotoUri?.let { uriStr ->
                             PickedUriThumbnail(uriString = uriStr, onRemove = { postPhotoUri = null })
                         }
@@ -312,19 +442,48 @@ fun CircleSocialSection(
                             Button(
                                 onClick = {
                                     if (postText.isNotBlank() || !postPhotoUri.isNullOrBlank()) {
-                                        store.addPost(
-                                            SocialPostEntry(
-                                                id = store.newId(),
-                                                authorChartId = chart.input.name,
-                                                authorName = chart.input.name,
-                                                authorBadge = "${chart.type.name} · ${chart.profile.code}",
-                                                tag = postTag,
-                                                bodyText = postText.trim(),
-                                                imageUri = postPhotoUri,
+                                        val draftText = postText.trim()
+                                        val draftUri = postPhotoUri
+                                        if (isCloud && socialRepo != null) {
+                                            postText = ""
+                                            postPhotoUri = null
+                                            scope.launch {
+                                                val encodedImg = draftUri?.let { uriStr ->
+                                                    withContext(Dispatchers.IO) {
+                                                        MediaEncodingHelper.encodeImageUriToBoundedBase64(context, Uri.parse(uriStr))
+                                                    }
+                                                }
+                                                socialRepo.createPost(
+                                                    authorId = currentUid,
+                                                    authorName = currentAuthorName,
+                                                    authorBadge = currentAuthorBadge,
+                                                    authorAvatarBase64 = currentAvatarBase64,
+                                                    tag = postTag,
+                                                    bodyText = draftText,
+                                                    imageBase64 = encodedImg,
+                                                    visibility = postVisibility,
+                                                    provenanceState = ProvenanceEvidenceState.DIRECT_OBSERVATION,
+                                                ).onSuccess {
+                                                    onShowMessage("Posted to ${if (postVisibility == "private") "Private Log" else "Circle Feed"}.")
+                                                }.onFailure { err ->
+                                                    onShowMessage(err.localizedMessage ?: "Unable to post.")
+                                                }
+                                            }
+                                        } else {
+                                            store.addPost(
+                                                SocialPostEntry(
+                                                    id = store.newId(),
+                                                    authorChartId = chart.input.name,
+                                                    authorName = currentAuthorName,
+                                                    authorBadge = currentAuthorBadge,
+                                                    tag = postTag,
+                                                    bodyText = draftText,
+                                                    imageUri = draftUri,
+                                                )
                                             )
-                                        )
-                                        postText = ""
-                                        postPhotoUri = null
+                                            postText = ""
+                                            postPhotoUri = null
+                                        }
                                     }
                                 },
                                 modifier = Modifier.heightIn(min = 48.dp).testTag("social_publish_post_btn"),
@@ -335,19 +494,80 @@ fun CircleSocialSection(
                     }
                 }
 
-                // Social Feed Cards with Multi-Reaction Bar + Expandable Comments
-                snap.posts.forEach { post ->
-                    SocialPostCard(
-                        post = post,
-                        currentAuthorName = chart.input.name,
-                        onReact = { reaction -> store.togglePostReaction(post.id, reaction) },
-                        onComment = { text -> store.addComment(post.id, chart.input.name, text) },
-                    )
+                // Social Feed Cards with Multi-Reaction Bar + Expandable Live Comments + Moderation
+                if (postsList.isEmpty()) {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                        shape = MaterialTheme.shapes.large,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = "No posts in this feed yet. Share your first transit observation or research note above!",
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.padding(18.dp),
+                        )
+                    }
+                } else {
+                    postsList.forEach { post ->
+                        val cloudMeta = cloudPostById[post.id]
+                        SocialPostCard(
+                            post = post,
+                            cloudMeta = cloudMeta,
+                            isCloud = isCloud,
+                            currentUid = currentUid,
+                            currentAuthorName = currentAuthorName,
+                            socialRepo = socialRepo,
+                            onReact = { reaction ->
+                                if (isCloud && socialRepo != null) {
+                                    scope.launch { socialRepo.togglePostReaction(post.id, currentUid, reaction) }
+                                } else {
+                                    store.togglePostReaction(post.id, reaction)
+                                }
+                            },
+                            onComment = { text ->
+                                if (isCloud && socialRepo != null) {
+                                    scope.launch {
+                                        socialRepo.addComment(
+                                            postId = post.id,
+                                            postAuthorId = cloudMeta?.authorId ?: "",
+                                            authorId = currentUid,
+                                            authorName = currentAuthorName,
+                                            text = text,
+                                        )
+                                    }
+                                } else {
+                                    store.addComment(post.id, currentAuthorName, text)
+                                }
+                            },
+                            onBlockAuthor = { authorId -> onBlockResident(authorId, "Blocked from Circle Feed") },
+                            onReportPost = { postId -> reportingTarget = "post" to postId },
+                        )
+                    }
                 }
             }
 
             SocialSubMode.PUBLIC_CHANNELS -> {
                 val selectedRoom = PUBLIC_ROOMS.firstOrNull { it.id == activeRoomId } ?: PUBLIC_ROOMS.first()
+                val channelMessages = remember(isCloud, cloudChannelMsgsRaw, snap.chatMessages, selectedRoom.id, blockedUids, currentUid) {
+                    if (isCloud) {
+                        cloudChannelMsgsRaw
+                            .filter { it.senderId !in blockedUids }
+                            .map { msg ->
+                                SocialChatMessage(
+                                    id = msg.id,
+                                    threadId = msg.channelId,
+                                    senderName = msg.senderName,
+                                    text = msg.text,
+                                    imageUri = msg.imageBase64,
+                                    isMine = msg.senderId == currentUid,
+                                    createdAtMs = msg.createdAt?.toDate()?.time ?: System.currentTimeMillis(),
+                                )
+                            }
+                    } else {
+                        snap.chatMessages.filter { it.threadId == selectedRoom.id }
+                    }
+                }
+
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     shape = MaterialTheme.shapes.large,
@@ -355,7 +575,7 @@ fun CircleSocialSection(
                         .fillMaxWidth()
                         .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large),
                 ) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         GroupedDropdownSelector(
                             categoryLabel = "Public Channel",
                             selectedValue = selectedRoom.id,
@@ -372,9 +592,26 @@ fun CircleSocialSection(
                         ChatThreadPanel(
                             threadId = selectedRoom.id,
                             emptyHint = "No messages in ${selectedRoom.label} yet—start the discussion!",
-                            messages = snap.chatMessages.filter { it.threadId == selectedRoom.id },
+                            messages = channelMessages,
                             onSend = { txt, img ->
-                                store.sendChatMessage(selectedRoom.id, chart.input.name, isMine = true, text = txt, imageUri = img)
+                                if (isCloud && socialRepo != null) {
+                                    scope.launch {
+                                        val encodedImg = img?.let { uriStr ->
+                                            withContext(Dispatchers.IO) {
+                                                MediaEncodingHelper.encodeImageUriToBoundedBase64(context, Uri.parse(uriStr))
+                                            }
+                                        }
+                                        socialRepo.sendChannelMessage(
+                                            channelId = selectedRoom.id,
+                                            senderId = currentUid,
+                                            senderName = currentAuthorName,
+                                            text = txt,
+                                            imageBase64 = encodedImg,
+                                        )
+                                    }
+                                } else {
+                                    store.sendChatMessage(selectedRoom.id, currentAuthorName, isMine = true, text = txt, imageUri = img)
+                                }
                             },
                         )
                     }
@@ -382,46 +619,122 @@ fun CircleSocialSection(
             }
 
             SocialSubMode.DIRECT_MESSAGES -> {
-                val activePeer = peers.firstOrNull { it.id == activePeerId } ?: peers.firstOrNull()
-                val peerThreadId = "dm_${activePeer?.id ?: "circle_note"}"
-                val peerTitle = activePeer?.name ?: "Self Reflection Thread"
-
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    shape = MaterialTheme.shapes.large,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large),
-                ) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        if (peers.isNotEmpty()) {
-                            GroupedDropdownSelector(
-                                categoryLabel = "Direct Message Peer",
-                                selectedValue = activePeer?.id ?: "",
-                                options = remember(peers) {
-                                    peers.map { sc ->
-                                        DropdownOption(
-                                            value = sc.id,
-                                            label = sc.name,
-                                            subtitle = "${sc.birthDate} · ${sc.placeLabel ?: sc.timezoneId}",
-                                            testTag = "social_dm_peer_${sc.id}",
-                                        )
-                                    }
-                                },
-                                onSelect = { activePeerId = it },
-                                anchorTestTag = "social_dm_peer_dropdown",
-                                leadingIcon = Icons.Outlined.Person,
-                                compact = true,
+                if (isCloud && socialRepo != null) {
+                    val selectedPeer = cloudPeers.firstOrNull { it.userId == activeCloudPeerUid } ?: cloudPeers.firstOrNull()
+                    val peerMsgs = remember(cloudDmMsgsRaw, currentUid) {
+                        cloudDmMsgsRaw.map { m ->
+                            SocialChatMessage(
+                                id = m.id,
+                                threadId = m.threadId,
+                                senderName = m.senderName,
+                                text = m.text,
+                                imageUri = m.imageBase64,
+                                isMine = m.senderId == currentUid,
+                                createdAtMs = m.createdAt?.toDate()?.time ?: System.currentTimeMillis(),
                             )
                         }
-                        ChatThreadPanel(
-                            threadId = peerThreadId,
-                            emptyHint = "Start a private Saved Circle note or direct thread with $peerTitle.",
-                            messages = snap.chatMessages.filter { it.threadId == peerThreadId },
-                            onSend = { txt, img ->
-                                store.sendChatMessage(peerThreadId, chart.input.name, isMine = true, text = txt, imageUri = img)
-                            },
-                        )
+                    }
+
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        shape = MaterialTheme.shapes.large,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large),
+                    ) {
+                        Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            if (selectedPeer == null) {
+                                Text(
+                                    text = "No other discoverable cloud residents yet. Save your Resident Identity under Resonance Network -> Resident Identity or wait for other signed-in members to join.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            } else {
+                                GroupedDropdownSelector(
+                                    categoryLabel = "Direct Message Peer",
+                                    selectedValue = selectedPeer.userId,
+                                    options = remember(cloudPeers) {
+                                        cloudPeers.map { p ->
+                                            DropdownOption(
+                                                value = p.userId,
+                                                label = p.displayName.ifBlank { "Resident" },
+                                                subtitle = "${p.hdType} · ${p.profileCode} · ${p.locationCity.ifBlank { "Network" }}",
+                                                testTag = "social_dm_peer_${p.userId}",
+                                            )
+                                        }
+                                    },
+                                    onSelect = { activeCloudPeerUid = it },
+                                    anchorTestTag = "social_dm_peer_dropdown",
+                                    leadingIcon = Icons.Outlined.Person,
+                                    compact = true,
+                                )
+                                ChatThreadPanel(
+                                    threadId = "cloud_dm_${selectedPeer.userId}",
+                                    emptyHint = "Start a private encrypted participant-only conversation with ${selectedPeer.displayName}.",
+                                    messages = peerMsgs,
+                                    onSend = { txt, img ->
+                                        scope.launch {
+                                            val encodedImg = img?.let { uriStr ->
+                                                withContext(Dispatchers.IO) {
+                                                    MediaEncodingHelper.encodeImageUriToBoundedBase64(context, Uri.parse(uriStr))
+                                                }
+                                            }
+                                            socialRepo.sendDmMessage(
+                                                myUid = currentUid,
+                                                myName = currentAuthorName,
+                                                peerUid = selectedPeer.userId,
+                                                peerName = selectedPeer.displayName,
+                                                text = txt,
+                                                imageBase64 = encodedImg,
+                                            )
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    val activePeer = savedCharts.firstOrNull { it.id == activeLocalPeerId } ?: savedCharts.firstOrNull()
+                    val peerThreadId = "dm_${activePeer?.id ?: "circle_note"}"
+                    val peerTitle = activePeer?.name ?: "Self Reflection Thread"
+
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        shape = MaterialTheme.shapes.large,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large),
+                    ) {
+                        Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            if (savedCharts.isNotEmpty()) {
+                                GroupedDropdownSelector(
+                                    categoryLabel = "Direct Message Peer",
+                                    selectedValue = activePeer?.id ?: "",
+                                    options = remember(savedCharts) {
+                                        savedCharts.map { sc ->
+                                            DropdownOption(
+                                                value = sc.id,
+                                                label = sc.name,
+                                                subtitle = "${sc.birthDate} · ${sc.placeLabel ?: sc.timezoneId}",
+                                                testTag = "social_dm_peer_${sc.id}",
+                                            )
+                                        }
+                                    },
+                                    onSelect = { activeLocalPeerId = it },
+                                    anchorTestTag = "social_dm_peer_dropdown",
+                                    leadingIcon = Icons.Outlined.Person,
+                                    compact = true,
+                                )
+                            }
+                            ChatThreadPanel(
+                                threadId = peerThreadId,
+                                emptyHint = "Start a private Saved Circle note or thread with $peerTitle.",
+                                messages = snap.chatMessages.filter { it.threadId == peerThreadId },
+                                onSend = { txt, img ->
+                                    store.sendChatMessage(peerThreadId, currentAuthorName, isMine = true, text = txt, imageUri = img)
+                                },
+                            )
+                        }
                     }
                 }
             }
@@ -429,9 +742,9 @@ fun CircleSocialSection(
         Spacer(modifier = Modifier.height(72.dp))
     }
 
-    // Story Viewer Overlay (StoryView style)
+    // Story Viewer Overlay
     viewingStoryIdx?.let { idx ->
-        val story = snap.stories.getOrNull(idx)
+        val story = storiesList.getOrNull(idx)
         if (story != null) {
             Dialog(onDismissRequest = { viewingStoryIdx = null }) {
                 Card(
@@ -439,13 +752,12 @@ fun CircleSocialSection(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        // Segmented Story Progress Header
+                    Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            snap.stories.forEachIndexed { sIdx, _ ->
+                            storiesList.forEachIndexed { sIdx, _ ->
                                 LinearProgressIndicator(
                                     progress = { if (sIdx <= idx) 1f else 0.15f },
                                     modifier = Modifier.weight(1f).height(4.dp).clip(CircleShape),
@@ -476,9 +788,14 @@ fun CircleSocialSection(
                         ) {
                             TextButton(
                                 onClick = {
-                                    if (idx + 1 < snap.stories.size) {
+                                    if (idx + 1 < storiesList.size) {
                                         val next = idx + 1
-                                        store.markStoryViewed(snap.stories[next].id)
+                                        val nextStory = storiesList[next]
+                                        if (isCloud) {
+                                            viewedCloudStoryIds = viewedCloudStoryIds + nextStory.id
+                                        } else {
+                                            store.markStoryViewed(nextStory.id)
+                                        }
                                         viewingStoryIdx = next
                                     } else {
                                         viewingStoryIdx = null
@@ -486,7 +803,7 @@ fun CircleSocialSection(
                                 },
                                 modifier = Modifier.heightIn(min = 48.dp),
                             ) {
-                                Text(if (idx + 1 < snap.stories.size) "Next Story" else "Done")
+                                Text(if (idx + 1 < storiesList.size) "Next Story" else "Done")
                             }
                         }
                     }
@@ -525,19 +842,42 @@ fun CircleSocialSection(
                 Button(
                     onClick = {
                         if (body.isNotBlank() || !imageUri.isNullOrBlank()) {
-                            store.addStory(
-                                SocialStoryEntry(
-                                    id = store.newId(),
-                                    authorChartId = chart.input.name,
-                                    authorName = chart.input.name,
-                                    authorBadge = "${chart.type.name} · ${chart.profile.code}",
-                                    headline = headline.trim().ifBlank { "Story Update" },
-                                    bodyText = body.trim(),
-                                    imageUri = imageUri,
-                                    ringSegments = (snap.stories.size + 1).coerceIn(1, 5),
-                                )
-                            )
+                            val cleanHeadline = headline.trim().ifBlank { "Story Update" }
+                            val cleanBody = body.trim()
+                            val draftImg = imageUri
                             showStoryCreator = false
+                            if (isCloud && socialRepo != null) {
+                                scope.launch {
+                                    val encodedImg = draftImg?.let { uriStr ->
+                                        withContext(Dispatchers.IO) {
+                                            MediaEncodingHelper.encodeImageUriToBoundedBase64(context, Uri.parse(uriStr))
+                                        }
+                                    }
+                                    socialRepo.createStory(
+                                        authorId = currentUid,
+                                        authorName = currentAuthorName,
+                                        authorBadge = currentAuthorBadge,
+                                        headline = cleanHeadline,
+                                        bodyText = cleanBody,
+                                        imageBase64 = encodedImg,
+                                        ringSegments = (storiesList.size + 1).coerceIn(1, 5),
+                                        visibility = "public",
+                                    )
+                                }
+                            } else {
+                                store.addStory(
+                                    SocialStoryEntry(
+                                        id = store.newId(),
+                                        authorChartId = chart.input.name,
+                                        authorName = currentAuthorName,
+                                        authorBadge = currentAuthorBadge,
+                                        headline = cleanHeadline,
+                                        bodyText = cleanBody,
+                                        imageUri = draftImg,
+                                        ringSegments = (snap.stories.size + 1).coerceIn(1, 5),
+                                    )
+                                )
+                            }
                         }
                     },
                     modifier = Modifier.heightIn(min = 48.dp),
@@ -547,6 +887,73 @@ fun CircleSocialSection(
             },
             dismissButton = {
                 TextButton(onClick = { showStoryCreator = false }) { Text("Cancel") }
+            },
+        )
+    }
+
+    // Notifications Dialog
+    if (showNotificationsDialog) {
+        val notifications = state?.notifications.orEmpty()
+        AlertDialog(
+            onDismissRequest = { showNotificationsDialog = false },
+            title = { Text("Network Notifications") },
+            text = {
+                if (notifications.isEmpty()) {
+                    Text("You're all caught up—no notifications yet.")
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        notifications.take(12).forEach { notif ->
+                            Card(
+                                colors = CardDefaults.cardColors(
+                                    containerColor = if (notif.read) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.primaryContainer,
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onMarkNotificationRead(notif.id) },
+                            ) {
+                                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(notif.title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                                    Text(notif.body, style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showNotificationsDialog = false }) { Text("Close") }
+            },
+        )
+    }
+
+    // Report Reason Dialog
+    reportingTarget?.let { (targetType, targetId) ->
+        var reason by remember { mutableStateOf("Off-topic or inappropriate content") }
+        AlertDialog(
+            onDismissRequest = { reportingTarget = null },
+            title = { Text("Report Content") },
+            text = {
+                OutlinedTextField(
+                    value = reason,
+                    onValueChange = { reason = it },
+                    label = { Text("Reason") },
+                    minLines = 2,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onReportContent(targetType, targetId, reason)
+                        reportingTarget = null
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text("Submit Report")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { reportingTarget = null }) { Text("Cancel") }
             },
         )
     }
@@ -597,13 +1004,38 @@ private fun CircularStoryAvatar(
 @Composable
 private fun SocialPostCard(
     post: SocialPostEntry,
+    cloudMeta: CloudPostRecord?,
+    isCloud: Boolean,
+    currentUid: String,
     currentAuthorName: String,
+    socialRepo: FirestoreSocialAndPodsRepository?,
     onReact: (SocialReactionKind) -> Unit,
     onComment: (String) -> Unit,
+    onBlockAuthor: (String) -> Unit,
+    onReportPost: (String) -> Unit,
 ) {
     var showReactionPicker by remember { mutableStateOf(false) }
     var showComments by remember { mutableStateOf(false) }
     var commentDraft by remember { mutableStateOf("") }
+
+    val cloudComments by if (isCloud && socialRepo != null && showComments) {
+        socialRepo.observeComments(post.id).collectAsStateWithLifecycle(initialValue = emptyList())
+    } else {
+        remember { mutableStateOf(emptyList()) }
+    }
+    val displayedComments: List<SocialCommentEntry> = if (isCloud) {
+        cloudComments.map { it.toSocialCommentEntry() }
+    } else {
+        post.comments
+    }
+    val commentCountDisplay = if (isCloud && !showComments) {
+        cloudMeta?.commentCount?.toInt() ?: post.comments.size
+    } else {
+        displayedComments.size
+    }
+    val authorAvatarBmp = remember(cloudMeta?.authorAvatarBase64) {
+        MediaEncodingHelper.decodeBase64ToBitmap(cloudMeta?.authorAvatarBase64)?.asImageBitmap()
+    }
 
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -613,7 +1045,7 @@ private fun SocialPostCard(
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large)
             .testTag("social_post_card_${post.id}"),
     ) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -621,16 +1053,35 @@ private fun SocialPostCard(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(42.dp)
                         .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.primaryContainer),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(initialsOf(post.authorName), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    if (authorAvatarBmp != null) {
+                        Image(
+                            bitmap = authorAvatarBmp,
+                            contentDescription = "Author photo",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else {
+                        Text(
+                            initialsOf(post.authorName),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(post.authorName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                    Text("${post.authorBadge} · ${formatTimestamp(post.createdAtMs)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    val visNote = if (cloudMeta?.visibility == "private") " · Private" else ""
+                    Text(
+                        "${post.authorBadge} · ${formatTimestamp(post.createdAtMs)}$visNote",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
                 Text(
                     text = post.tag,
@@ -650,7 +1101,6 @@ private fun SocialPostCard(
                 PickedUriThumbnail(uriString = uriStr, onRemove = null)
             }
 
-            // android-reactions inspired expandable reaction bar
             if (showReactionPicker) {
                 Row(
                     modifier = Modifier
@@ -676,10 +1126,10 @@ private fun SocialPostCard(
 
             val totalReactions = post.reactionCounts.values.sum()
             val summaryEmojis = post.reactionCounts.entries.joinToString(" ") { "${it.key.emoji}${it.value}" }
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 OutlinedButton(
                     onClick = { showReactionPicker = !showReactionPicker },
@@ -699,7 +1149,15 @@ private fun SocialPostCard(
                 ) {
                     Icon(Icons.Outlined.ChatBubbleOutline, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Comments (${post.comments.size})", style = MaterialTheme.typography.labelMedium)
+                    Text("Comments ($commentCountDisplay)", style = MaterialTheme.typography.labelMedium)
+                }
+                if (isCloud && cloudMeta != null && cloudMeta.authorId != currentUid) {
+                    IconButton(onClick = { onReportPost(post.id) }) {
+                        Icon(Icons.Outlined.Flag, contentDescription = "Report post")
+                    }
+                    IconButton(onClick = { onBlockAuthor(cloudMeta.authorId) }) {
+                        Icon(Icons.Outlined.Block, contentDescription = "Block resident")
+                    }
                 }
             }
 
@@ -712,7 +1170,7 @@ private fun SocialPostCard(
                         .padding(10.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    post.comments.forEach { c ->
+                    displayedComments.forEach { c ->
                         Text(
                             text = "${c.authorName}: ${c.text}",
                             style = MaterialTheme.typography.bodySmall,
@@ -748,7 +1206,7 @@ private fun SocialPostCard(
 private fun ChatThreadPanel(
     threadId: String,
     emptyHint: String,
-    messages: List<com.example.firebase.SocialChatMessage>,
+    messages: List<SocialChatMessage>,
     onSend: (String, String?) -> Unit,
 ) {
     var draft by rememberSaveable(threadId) { mutableStateOf("") }
@@ -831,20 +1289,21 @@ private fun PickedUriThumbnail(
     var imgBitmap by remember(uriString) { mutableStateOf<ImageBitmap?>(null) }
     LaunchedEffect(uriString) {
         imgBitmap = withContext(Dispatchers.IO) {
-            runCatching {
-                val uri = Uri.parse(uriString)
-                context.contentResolver.openInputStream(uri)?.use { stream ->
-                    val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
-                    BitmapFactory.decodeStream(stream, null, opts)?.asImageBitmap()
-                }
-            }.getOrNull()
+            MediaEncodingHelper.decodeBase64ToBitmap(uriString)?.asImageBitmap()
+                ?: runCatching {
+                    val uri = Uri.parse(uriString)
+                    context.contentResolver.openInputStream(uri)?.use { stream ->
+                        val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
+                        BitmapFactory.decodeStream(stream, null, opts)?.asImageBitmap()
+                    }
+                }.getOrNull()
         }
     }
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(max = 180.dp)
+            .heightIn(max = 190.dp)
             .clip(MaterialTheme.shapes.medium)
             .background(MaterialTheme.colorScheme.surfaceVariant),
     ) {
@@ -854,7 +1313,7 @@ private fun PickedUriThumbnail(
                 bitmap = bmp,
                 contentDescription = "Attached media",
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxWidth().height(160.dp),
+                modifier = Modifier.fillMaxWidth().height(170.dp),
             )
         } else {
             Text(

@@ -34,6 +34,7 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -128,6 +129,17 @@ fun BodyGraphScreen(
     val constants = remember(context) { HdAssetLoader.constants(context) }
 
     var subTabName by rememberSaveable { mutableStateOf(BodyGraphSubTab.GRAPH.name) }
+    var focusMode by rememberSaveable { mutableStateOf(false) }
+    val coreFocusedTabs = remember {
+        setOf(
+            BodyGraphSubTab.GRAPH,
+            BodyGraphSubTab.VARIABLES_PHS,
+            BodyGraphSubTab.DEEP_MAPS,
+            BodyGraphSubTab.LENSES,
+            BodyGraphSubTab.TRANSITS,
+            BodyGraphSubTab.GENE_KEYS,
+        )
+    }
     val subTab = BodyGraphSubTab.entries.firstOrNull { it.name == subTabName } ?: BodyGraphSubTab.GRAPH
     var editingExistingChart by remember { mutableStateOf<SavedChart?>(null) }
     var showCreateChartSheet by remember { mutableStateOf(false) }
@@ -153,8 +165,8 @@ fun BodyGraphScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 ChartSwitcherHeader(
                     charts = chartsList,
@@ -168,16 +180,20 @@ fun BodyGraphScreen(
                     val isReadingTab = subTab == BodyGraphSubTab.DEEP_MAPS ||
                         subTab == BodyGraphSubTab.LENSES ||
                         subTab == BodyGraphSubTab.BODY_CAREER
+                    val visibleTabs = remember(focusMode) {
+                        if (focusMode) BodyGraphSubTab.entries.filter { it in coreFocusedTabs }
+                        else BodyGraphSubTab.entries
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         GroupedDropdownSelector(
-                            categoryLabel = "Chart, Readings & Cycles Explorer",
+                            categoryLabel = if (focusMode) "Essential Views (Minimal Focus)" else "Chart, Readings & Cycles Explorer",
                             selectedValue = subTab,
-                            options = remember {
-                                BodyGraphSubTab.entries.map { entry ->
+                            options = remember(visibleTabs) {
+                                visibleTabs.map { entry ->
                                     DropdownOption(
                                         value = entry,
                                         label = entry.label,
@@ -191,6 +207,18 @@ fun BodyGraphScreen(
                             anchorTestTag = "bg_view_dropdown",
                             leadingIcon = Icons.Outlined.Explore,
                             modifier = Modifier.weight(1f),
+                        )
+                        FilterChip(
+                            selected = focusMode,
+                            onClick = {
+                                val next = !focusMode
+                                focusMode = next
+                                if (next && subTab !in coreFocusedTabs) {
+                                    subTabName = BodyGraphSubTab.GRAPH.name
+                                }
+                            },
+                            label = { Text("Focus") },
+                            modifier = Modifier.testTag("bg_focus_mode_toggle"),
                         )
                         if (isReadingTab) {
                             ShareReadingBookletButton(

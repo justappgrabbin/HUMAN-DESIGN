@@ -1,0 +1,435 @@
+{
+  "entities": {
+    "UserRoot": {
+      "title": "User Root",
+      "description": "Authenticated user account metadata.",
+      "type": "object",
+      "properties": {
+        "displayName": { "type": "string" },
+        "email": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["displayName", "updatedAt"]
+    },
+    "SavedChart": {
+      "title": "Saved Human Design Chart",
+      "description": "Birth data and calculation configuration owned by a user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "birthDate": { "type": "string" },
+        "birthTime": { "type": "string" },
+        "timezoneId": { "type": "string" },
+        "utcOffsetMinutes": { "type": "integer" },
+        "uncertaintyMinutes": { "type": "integer" },
+        "nodeMode": { "type": "string", "enum": ["true", "mean"] },
+        "placeLabel": { "type": "string" },
+        "latitudeDeg": { "type": "number" },
+        "longitudeDeg": { "type": "number" },
+        "primaryChart": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "birthDate", "birthTime", "timezoneId", "utcOffsetMinutes", "uncertaintyMinutes", "nodeMode", "primaryChart", "createdAt", "updatedAt"]
+    },
+    "SelfExperimentEntry": {
+      "title": "Self Experiment Entry",
+      "description": "14-day empirical experiment log tied to a user chart.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "chartId": { "type": "string" },
+        "dayNumber": { "type": "integer" },
+        "hypothesis": { "type": "string" },
+        "context": { "type": "string" },
+        "somaticSignal": { "type": "string" },
+        "actionTaken": { "type": "string" },
+        "outcome": { "type": "string" },
+        "verdict": { "type": "string", "enum": ["observing", "supported", "refuted", "inconclusive"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "chartId", "dayNumber", "hypothesis", "context", "somaticSignal", "actionTaken", "outcome", "verdict", "createdAt", "updatedAt"]
+    },
+    "ConsultationMessage": {
+      "title": "Consultation Message",
+      "description": "Deterministic synthesis reading log for a user chart.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "chartId": { "type": "string" },
+        "role": { "type": "string", "enum": ["user", "model", "assistant", "system"] },
+        "content": { "type": "string" },
+        "mapContext": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "chartId", "role", "content", "createdAt"]
+    },
+    "SelfManualProfile": {
+      "title": "Self Manual Profile",
+      "description": "Versioned Self-Manual artifact for a user chart.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "chartId": { "type": "string" },
+        "version": { "type": "integer" },
+        "title": { "type": "string" },
+        "valueHierarchy": { "type": "string" },
+        "decisionPrinciples": { "type": "string" },
+        "coreTension": { "type": "string" },
+        "operatingQuestions": { "type": "string" },
+        "fullMarkdown": { "type": "string" },
+        "consentedForChoiceSupport": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "chartId", "version", "title", "valueHierarchy", "decisionPrinciples", "coreTension", "operatingQuestions", "fullMarkdown", "consentedForChoiceSupport", "createdAt", "updatedAt"]
+    },
+    "MyLifeVaultEntry": {
+      "title": "My Life Private Vault Entry",
+      "description": "Owner-only personal cultivation log across the six cultivation layers.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "layerKey": { "type": "string" },
+        "title": { "type": "string" },
+        "content": { "type": "string" },
+        "moodOrEnergy": { "type": "string" },
+        "tags": { "type": "array", "items": { "type": "string" } },
+        "sharedToCircle": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "layerKey", "title", "content", "moodOrEnergy", "tags", "sharedToCircle", "createdAt", "updatedAt"]
+    },
+    "ResidentProfile": {
+      "title": "Unified Resident Identity",
+      "description": "Persistent resident identity with Human Design mechanics, astrology frames, skills, offerings, consent preferences, and digital twin metadata.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "hdType": { "type": "string" },
+        "authority": { "type": "string" },
+        "profileCode": { "type": "string" },
+        "incarnationCross": { "type": "string" },
+        "incarnationQuarter": { "type": "string" },
+        "definedCenters": { "type": "array", "items": { "type": "string" } },
+        "activatedGates": { "type": "array", "items": { "type": "integer" } },
+        "sunEarthGateLines": { "type": "array", "items": { "type": "string" } },
+        "draconicMeanSunGate": { "type": "integer" },
+        "draconicTrueSunGate": { "type": "integer" },
+        "faganSunGate": { "type": "integer" },
+        "locationCity": { "type": "string" },
+        "timezoneId": { "type": "string" },
+        "utcOffsetMinutes": { "type": "integer" },
+        "interests": { "type": "array", "items": { "type": "string" } },
+        "skills": { "type": "array", "items": { "type": "string" } },
+        "goalsAndDreams": { "type": "string" },
+        "energeticOffering": { "type": "string" },
+        "seekingSupport": { "type": "string" },
+        "endeavors": { "type": "string" },
+        "discoverable": { "type": "boolean" },
+        "shareLocation": { "type": "boolean" },
+        "openForExchange": { "type": "boolean" },
+        "avatarBase64": { "type": "string" },
+        "digitalTwinEnabled": { "type": "boolean" },
+        "digitalTwinName": { "type": "string" },
+        "digitalTwinAddress": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "hdType", "authority", "profileCode", "incarnationCross", "incarnationQuarter", "definedCenters", "activatedGates", "sunEarthGateLines", "draconicMeanSunGate", "draconicTrueSunGate", "faganSunGate", "locationCity", "timezoneId", "utcOffsetMinutes", "interests", "skills", "goalsAndDreams", "energeticOffering", "seekingSupport", "endeavors", "discoverable", "shareLocation", "openForExchange", "digitalTwinEnabled", "digitalTwinName", "digitalTwinAddress", "updatedAt"]
+    },
+    "ResonanceLink": {
+      "title": "Resonance Link",
+      "description": "Exchange proposal between two residents.",
+      "type": "object",
+      "properties": {
+        "fromUserId": { "type": "string" },
+        "toUserId": { "type": "string" },
+        "fromName": { "type": "string" },
+        "toName": { "type": "string" },
+        "memberUids": { "type": "array", "items": { "type": "string" } },
+        "resonanceScore": { "type": "integer" },
+        "electromagneticChannels": { "type": "array", "items": { "type": "string" } },
+        "exchangeProposal": { "type": "string" },
+        "locationNote": { "type": "string" },
+        "status": { "type": "string", "enum": ["proposed", "accepted", "declined", "completed"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["fromUserId", "toUserId", "fromName", "toName", "memberUids", "resonanceScore", "electromagneticChannels", "exchangeProposal", "locationNote", "status", "createdAt", "updatedAt"]
+    },
+    "CloudPostRecord": {
+      "title": "Circle Social Post",
+      "description": "Social post or research finding shared by a resident.",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string" },
+        "authorName": { "type": "string" },
+        "authorBadge": { "type": "string" },
+        "authorAvatarBase64": { "type": "string" },
+        "tag": { "type": "string" },
+        "bodyText": { "type": "string" },
+        "imageBase64": { "type": "string" },
+        "visibility": { "type": "string", "enum": ["public", "private"] },
+        "provenanceState": { "type": "string", "enum": ["HYPOTHESIS", "SYMBOLIC_INTERPRETATION", "DIRECT_OBSERVATION", "VERIFIED_RESULT"] },
+        "reactionMap": { "type": "object" },
+        "commentCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorId", "authorName", "authorBadge", "tag", "bodyText", "visibility", "provenanceState", "reactionMap", "commentCount", "createdAt", "updatedAt"]
+    },
+    "CloudCommentRecord": {
+      "title": "Post Comment",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string" },
+        "authorName": { "type": "string" },
+        "text": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorId", "authorName", "text", "createdAt"]
+    },
+    "CloudStoryRecord": {
+      "title": "Circular Story",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string" },
+        "authorName": { "type": "string" },
+        "authorBadge": { "type": "string" },
+        "headline": { "type": "string" },
+        "bodyText": { "type": "string" },
+        "imageBase64": { "type": "string" },
+        "ringSegments": { "type": "integer" },
+        "visibility": { "type": "string", "enum": ["public", "private"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorId", "authorName", "authorBadge", "headline", "bodyText", "ringSegments", "visibility", "createdAt"]
+    },
+    "ChannelMessageRecord": {
+      "title": "Channel Message",
+      "type": "object",
+      "properties": {
+        "channelId": { "type": "string" },
+        "senderId": { "type": "string" },
+        "senderName": { "type": "string" },
+        "text": { "type": "string" },
+        "imageBase64": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["channelId", "senderId", "senderName", "text", "createdAt"]
+    },
+    "DmThreadRecord": {
+      "title": "Direct Message Thread",
+      "type": "object",
+      "properties": {
+        "memberUids": { "type": "array", "items": { "type": "string" } },
+        "memberNames": { "type": "object" },
+        "lastMessageText": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["memberUids", "memberNames", "lastMessageText", "updatedAt"]
+    },
+    "DmMessageRecord": {
+      "title": "Direct Message",
+      "type": "object",
+      "properties": {
+        "threadId": { "type": "string" },
+        "senderId": { "type": "string" },
+        "senderName": { "type": "string" },
+        "text": { "type": "string" },
+        "imageBase64": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["threadId", "senderId", "senderName", "text", "createdAt"]
+    },
+    "PodRecord": {
+      "title": "Collaborative Pod",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "name": { "type": "string" },
+        "purpose": { "type": "string" },
+        "focusDomain": { "type": "string" },
+        "visibility": { "type": "string", "enum": ["public", "invite_only"] },
+        "neededSkills": { "type": "array", "items": { "type": "string" } },
+        "openPositions": { "type": "array", "items": { "type": "string" } },
+        "pentaGatesCovered": { "type": "array", "items": { "type": "integer" } },
+        "memberUids": { "type": "array", "items": { "type": "string" } },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "name", "purpose", "focusDomain", "visibility", "neededSkills", "openPositions", "pentaGatesCovered", "memberUids", "createdAt", "updatedAt"]
+    },
+    "PodMemberRecord": {
+      "title": "Pod Member",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "displayName": { "type": "string" },
+        "role": { "type": "string", "enum": ["owner", "admin", "member"] },
+        "hdType": { "type": "string" },
+        "skills": { "type": "array", "items": { "type": "string" } },
+        "activatedGates": { "type": "array", "items": { "type": "integer" } },
+        "joinedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "role", "hdType", "skills", "activatedGates", "joinedAt"]
+    },
+    "PodMessageRecord": {
+      "title": "Pod Group Message",
+      "type": "object",
+      "properties": {
+        "podId": { "type": "string" },
+        "senderId": { "type": "string" },
+        "senderName": { "type": "string" },
+        "text": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["podId", "senderId", "senderName", "text", "createdAt"]
+    },
+    "PodResourceRecord": {
+      "title": "Pod Shared Artifact",
+      "type": "object",
+      "properties": {
+        "podId": { "type": "string" },
+        "authorId": { "type": "string" },
+        "authorName": { "type": "string" },
+        "kind": { "type": "string", "enum": ["EXPERIMENT", "FINDING", "RESOURCE", "ENDEAVOR", "OPEN_POSITION"] },
+        "title": { "type": "string" },
+        "summary": { "type": "string" },
+        "provenanceState": { "type": "string", "enum": ["HYPOTHESIS", "SYMBOLIC_INTERPRETATION", "DIRECT_OBSERVATION", "VERIFIED_RESULT"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["podId", "authorId", "authorName", "kind", "title", "summary", "provenanceState", "createdAt"]
+    },
+    "InAppNotification": {
+      "title": "Resident Notification",
+      "type": "object",
+      "properties": {
+        "recipientUid": { "type": "string" },
+        "fromUid": { "type": "string" },
+        "fromName": { "type": "string" },
+        "kind": { "type": "string" },
+        "title": { "type": "string" },
+        "body": { "type": "string" },
+        "targetId": { "type": "string" },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["recipientUid", "fromUid", "fromName", "kind", "title", "body", "targetId", "read", "createdAt"]
+    },
+    "BlockRecord": {
+      "title": "Resident Block",
+      "type": "object",
+      "properties": {
+        "blockerUid": { "type": "string" },
+        "blockedUid": { "type": "string" },
+        "reason": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["blockerUid", "blockedUid", "reason", "createdAt"]
+    },
+    "ReportRecord": {
+      "title": "Moderation Report",
+      "type": "object",
+      "properties": {
+        "reporterUid": { "type": "string" },
+        "targetType": { "type": "string", "enum": ["post", "resident", "message", "pod"] },
+        "targetId": { "type": "string" },
+        "reason": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reporterUid", "targetType", "targetId", "reason", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserRoot" },
+      "description": "Private user root profile."
+    },
+    "/users/{userId}/charts/{chartId}": {
+      "schema": { "$ref": "#/entities/SavedChart" },
+      "description": "Owner-only saved Human Design charts."
+    },
+    "/users/{userId}/experiments/{experimentId}": {
+      "schema": { "$ref": "#/entities/SelfExperimentEntry" },
+      "description": "Owner-only 14-day experiments."
+    },
+    "/users/{userId}/consultations/{messageId}": {
+      "schema": { "$ref": "#/entities/ConsultationMessage" },
+      "description": "Owner-only synthesis reading logs."
+    },
+    "/users/{userId}/manuals/{manualId}": {
+      "schema": { "$ref": "#/entities/SelfManualProfile" },
+      "description": "Owner-only self-manual artifacts."
+    },
+    "/users/{userId}/my_life/{entryId}": {
+      "schema": { "$ref": "#/entities/MyLifeVaultEntry" },
+      "description": "Owner-only My Life private vault."
+    },
+    "/users/{userId}/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/InAppNotification" },
+      "description": "Resident in-app notifications."
+    },
+    "/users/{userId}/blocks/{blockedUid}": {
+      "schema": { "$ref": "#/entities/BlockRecord" },
+      "description": "Resident moderation block list."
+    },
+    "/residents/{userId}": {
+      "schema": { "$ref": "#/entities/ResidentProfile" },
+      "description": "Unified resident identity and discoverable Resonance beacon."
+    },
+    "/resonance_links/{linkId}": {
+      "schema": { "$ref": "#/entities/ResonanceLink" },
+      "description": "Peer-to-peer resonance exchange proposals."
+    },
+    "/posts/{postId}": {
+      "schema": { "$ref": "#/entities/CloudPostRecord" },
+      "description": "Circle Social posts and published Science Lab findings."
+    },
+    "/posts/{postId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/CloudCommentRecord" },
+      "description": "Comments on Circle Social posts."
+    },
+    "/stories/{storyId}": {
+      "schema": { "$ref": "#/entities/CloudStoryRecord" },
+      "description": "Circular resonance stories."
+    },
+    "/channels/{channelId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChannelMessageRecord" },
+      "description": "Public community discussion channels."
+    },
+    "/dm_threads/{threadId}": {
+      "schema": { "$ref": "#/entities/DmThreadRecord" },
+      "description": "1-on-1 direct message thread metadata."
+    },
+    "/dm_threads/{threadId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/DmMessageRecord" },
+      "description": "Participant-only direct messages."
+    },
+    "/pods/{podId}": {
+      "schema": { "$ref": "#/entities/PodRecord" },
+      "description": "Collaborative Pod workspace."
+    },
+    "/pods/{podId}/members/{memberUid}": {
+      "schema": { "$ref": "#/entities/PodMemberRecord" },
+      "description": "Pod roster and roles."
+    },
+    "/pods/{podId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/PodMessageRecord" },
+      "description": "Member-only Pod group chat."
+    },
+    "/pods/{podId}/resources/{resourceId}": {
+      "schema": { "$ref": "#/entities/PodResourceRecord" },
+      "description": "Shared Pod experiments, findings, resources, and open positions."
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/ReportRecord" },
+      "description": "Moderation content and resident reports."
+    }
+  }
+}

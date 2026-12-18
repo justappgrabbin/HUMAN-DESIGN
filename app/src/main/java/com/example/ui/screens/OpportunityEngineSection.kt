@@ -27,6 +27,7 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -37,6 +38,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -62,12 +64,15 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.engine.CalculatedChart
 import com.example.engine.OpportunityEngine
+import com.example.engine.PodGroupAnalyzer
 import com.example.engine.ResonanceMatchResult
 import com.example.firebase.OpportunityAndSocialStore
 import com.example.firebase.OpportunityItem
 import com.example.firebase.OpportunityStage
 import com.example.firebase.OutreachChannel
+import com.example.firebase.PodRecord
 import com.example.firebase.ResonanceBeacon
+import com.example.firebase.ResidentProfile
 import com.example.ui.components.DropdownOption
 import com.example.ui.components.GroupedDropdownSelector
 
@@ -79,14 +84,22 @@ fun OpportunityEngineSection(
     matches: List<ResonanceMatchResult>,
     store: OpportunityAndSocialStore,
     onShowMessage: (String) -> Unit,
+    discoverableResidents: List<ResidentProfile> = emptyList(),
+    publicPods: List<PodRecord> = emptyList(),
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val snap by store.stateFlow.collectAsStateWithLifecycle()
 
-    LaunchedEffect(chart.input.birthDate, selfBeacon?.goalsAndDreams) {
+    LaunchedEffect(chart.input.birthDate, selfBeacon?.goalsAndDreams, discoverableResidents.size, publicPods.size) {
         if (snap.opportunities.isEmpty()) {
-            val initial = OpportunityEngine.discoverChartOpportunities(chart, selfBeacon, matches)
+            val initial = PodGroupAnalyzer.rankOpportunitiesWithNetwork(
+                chart = chart,
+                beacon = selfBeacon,
+                localMatches = matches,
+                discoverableResidents = discoverableResidents,
+                publicPods = publicPods,
+            )
             store.seedOpportunitiesIfEmpty(initial)
         }
     }
@@ -139,10 +152,16 @@ fun OpportunityEngineSection(
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Button(
                         onClick = {
-                            val fresh = OpportunityEngine.discoverChartOpportunities(chart, selfBeacon, matches)
+                            val fresh = PodGroupAnalyzer.rankOpportunitiesWithNetwork(
+                                chart = chart,
+                                beacon = selfBeacon,
+                                localMatches = matches,
+                                discoverableResidents = discoverableResidents,
+                                publicPods = publicPods,
+                            )
                             fresh.forEach { store.addOrUpdateOpportunity(it) }
                             selectedId = fresh.firstOrNull()?.id
-                            onShowMessage("Generated ${fresh.size} chart-aligned opportunities.")
+                            onShowMessage("Generated ${fresh.size} chart & live-network opportunities.")
                         },
                         modifier = Modifier.heightIn(min = 48.dp).testTag("opp_discover_button"),
                     ) {
@@ -389,18 +408,11 @@ fun OpportunityEngineSection(
                             compact = true,
                             modifier = Modifier.weight(1f),
                         )
+                        var pendingExternalSend by remember { mutableStateOf<Pair<String, String>?>(null) }
                         OutlinedButton(
                             onClick = {
-                                val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                                    type = "text/plain"
-                                    putExtra(Intent.EXTRA_SUBJECT, "${focused.title} (${activeChannel.label})")
-                                    putExtra(Intent.EXTRA_TEXT, "$draftText\n\n---\n${focused.positioningStatement}")
-                                }
-                                runCatching {
-                                    context.startActivity(Intent.createChooser(sendIntent, "Share Opportunity Outreach"))
-                                }.onFailure { err ->
-                                    onShowMessage(err.localizedMessage ?: "No share app available.")
-                                }
+                                pendingExternalSend = "${focused.title} (${activeChannel.label})" to
+                                    "$draftText\n\n---\n${focused.positioningStatement}"
                             },
                             contentPadding = PaddingValues(horizontal = 12.dp),
                             modifier = Modifier.heightIn(min = 48.dp).testTag("opp_share_button"),
@@ -408,6 +420,42 @@ fun OpportunityEngineSection(
                             Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text("Share")
+                        }
+                        pendingExternalSend?.let { (subject, body) ->
+                            AlertDialog(
+                                onDismissRequest = { pendingExternalSend = null },
+                                title = { Text("Confirm External Outreach") },
+                                text = {
+                                    Text(
+                                        text = "Review before opening your device share sheet for ${focused.targetEntity} via ${activeChannel.label}:\n\n${body.take(260)}...",
+                                        style = MaterialTheme.typography.bodySmall,
+                                    )
+                                },
+                                confirmButton = {
+                                    Button(
+                                        onClick = {
+                                            pendingExternalSend = null
+                                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                                type = "text/plain"
+                                                putExtra(Intent.EXTRA_SUBJECT, subject)
+                                                putExtra(Intent.EXTRA_TEXT, body)
+                                            }
+                                            runCatching {
+                                                context.startActivity(Intent.createChooser(sendIntent, "Share Opportunity Outreach"))
+                                                store.updateOpportunityStage(focused.id, OpportunityStage.OUTREACH_SENT)
+                                            }.onFailure { err ->
+                                                onShowMessage(err.localizedMessage ?: "No share app available.")
+                                            }
+                                        },
+                                        modifier = Modifier.testTag("opp_confirm_outreach_send"),
+                                    ) {
+                                        Text("Approve & Send")
+                                    }
+                                },
+                                dismissButton = {
+                                    TextButton(onClick = { pendingExternalSend = null }) { Text("Cancel") }
+                                },
+                            )
                         }
                     }
                 }

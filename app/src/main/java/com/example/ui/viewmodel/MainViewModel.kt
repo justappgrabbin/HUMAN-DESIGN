@@ -12,8 +12,11 @@ import com.example.engine.CenterId
 import com.example.engine.CompositeAnalyzer
 import com.example.engine.CompositeChartResult
 import com.example.engine.CyclesCalculator
+import com.example.engine.DefaultSynthiaSwarmBridge
 import com.example.engine.DefinedChannel
+import com.example.engine.DigitalTwinAgent
 import com.example.engine.LifeReturnsResult
+import com.example.engine.OntologicalAddress
 import com.example.engine.PlanetaryActivation
 import com.example.engine.ResonanceEngine
 import com.example.engine.ResonanceMatchResult
@@ -21,20 +24,27 @@ import com.example.engine.SecondaryProgressionResult
 import com.example.engine.SensitivityAnalyzer
 import com.example.engine.SensitivityReport
 import com.example.engine.TransitOverlayResult
+import com.example.engine.TwinSwarmProposal
 import com.example.engine.ZodiacFrame
 import com.example.firebase.ClaimOutcomeStatus
 import com.example.firebase.ClaimTrial
 import com.example.firebase.ExperimentVerdict
+import com.example.firebase.FirestoreSocialAndPodsRepository
 import com.example.firebase.HumanDesignStore
+import com.example.firebase.InAppNotification
 import com.example.firebase.LabFrameCategory
 import com.example.firebase.LocalChartCircleMeta
+import com.example.firebase.MyLifeVaultEntry
 import com.example.firebase.NodeCalculationMode
+import com.example.firebase.PodRecord
+import com.example.firebase.ProvenanceEvidenceState
 import com.example.firebase.Resonance16Snapshot
 import com.example.firebase.Resonance16Store
 import com.example.firebase.ResonanceBeacon
 import com.example.firebase.ResonanceLink
 import com.example.firebase.ResonanceLinkStatus
 import com.example.firebase.ResonanceRepository
+import com.example.firebase.ResidentProfile
 import com.example.firebase.SavedChart
 import com.example.firebase.ScienceCalibrationSummary
 import com.example.firebase.SelfExperimentEntry
@@ -146,6 +156,22 @@ data class AtlasUiState(
     val r16State: Resonance16Snapshot = Resonance16Snapshot(),
     val studyDocs: List<StudyReferenceDoc> = emptyList(),
     val isSignedInUser: Boolean = false,
+    val currentUserId: String = "local-guest",
+    val cloudSyncActive: Boolean = false,
+    val ownResidentProfile: ResidentProfile? = null,
+    val discoverableResidents: List<ResidentProfile> = emptyList(),
+    val publicPods: List<PodRecord> = emptyList(),
+    val myPods: List<PodRecord> = emptyList(),
+    val myLifeVaultEntries: List<MyLifeVaultEntry> = emptyList(),
+    val notifications: List<InAppNotification> = emptyList(),
+    val blockedUids: Set<String> = emptySet(),
+    val digitalTwinAgent: DigitalTwinAgent = DigitalTwinAgent(
+        ownerUid = "local-guest",
+        name = "Mirror Companion",
+        address = OntologicalAddress.forResidentTwin("local-guest"),
+        enabled = false,
+    ),
+    val swarmProposalHistory: List<TwinSwarmProposal> = emptyList(),
     val snackbarMessage: String? = null,
 ) {
     val activeFrameChart: CalculatedChart?
@@ -159,12 +185,30 @@ class MainViewModel(
     private val repository: HumanDesignStore,
     private val studyLibrary: StudyLibraryStore,
     private val resonanceRepository: ResonanceRepository,
+    private val socialAndPodsRepo: FirestoreSocialAndPodsRepository? = null,
 ) : ViewModel() {
 
     val r16Store = Resonance16Store(appContext)
+    private val isCloudAccount: Boolean =
+        socialAndPodsRepo != null &&
+            userId.isNotBlank() &&
+            !userId.startsWith("local") &&
+            !userId.startsWith("test_")
+    private val swarmBridge = DefaultSynthiaSwarmBridge()
 
     private val _uiState = MutableStateFlow(
-        AtlasUiState(isSignedInUser = false, r16State = r16Store.stateFlow.value)
+        AtlasUiState(
+            isSignedInUser = isCloudAccount,
+            currentUserId = userId,
+            cloudSyncActive = isCloudAccount,
+            r16State = r16Store.stateFlow.value,
+            digitalTwinAgent = DigitalTwinAgent(
+                ownerUid = userId,
+                name = "Mirror Companion",
+                address = OntologicalAddress.forResidentTwin(userId),
+                enabled = false,
+            ),
+        )
     )
     val uiState: StateFlow<AtlasUiState> = _uiState.asStateFlow()
 
@@ -178,6 +222,7 @@ class MainViewModel(
         observeActiveChartChildren()
         observeResonanceNetwork()
         observeResonance16AndStudyDocs()
+        observeCloudSocialPodsAndVault()
     }
 
     private fun observeResonance16AndStudyDocs() {
@@ -393,7 +438,7 @@ class MainViewModel(
                             selfResonanceBeacon = selfBeacon,
                             resonanceMatches = matches,
                             cloudBeaconsCount = cloudCount,
-                            isSignedInUser = false,
+                            isSignedInUser = isCloudAccount,
                         )
                     }
                 }
@@ -816,13 +861,386 @@ class MainViewModel(
             )
         )
 
-        if (!alsoPublishToCloud) {
+        if (!alsoPublishToCloud && !isCloudAccount) {
             _uiState.update { it.copy(snackbarMessage = "Resonance Beacon saved for Saved Circle matching.") }
             return
         }
 
-        _uiState.update {
-            it.copy(snackbarMessage = "Saved locally. Cloud Resonance Network publishing requires Firebase setup.")
+        if (!alsoPublishToCloud) {
+            _uiState.update { it.copy(snackbarMessage = "Resonance Beacon saved locally for Saved Circle matching.") }
+            return
+        }
+
+        if (!isCloudAccount) {
+            _uiState.update {
+                it.copy(snackbarMessage = "Saved locally. Sign in with Google to publish on the Cloud Resonance Network.")
+            }
+            return
+        }
+
+        viewModelScope.launch {
+            val beacon = ResonanceEngine.beaconFromCharts(
+                userId = userId,
+                displayName = displayName,
+                tropicalChart = chart,
+                allFrameCharts = frameCharts,
+                locationCity = locationCity,
+                goalsAndDreams = goalsAndDreams,
+                energeticOffering = energeticOffering,
+                seekingSupport = seekingSupport,
+                openForExchange = openForExchange,
+            )
+            resonanceRepository.upsertOwnCloudBeacon(beacon)
+                .onSuccess {
+                    _uiState.update { it.copy(snackbarMessage = "Resonance Beacon published to Cloud Network.") }
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(snackbarMessage = err.localizedMessage ?: "Cloud Beacon sync failed.") }
+                }
+        }
+    }
+
+    private fun observeCloudSocialPodsAndVault() {
+        val repo = socialAndPodsRepo ?: return
+        if (!isCloudAccount) return
+
+        viewModelScope.launch {
+            repo.observeBlockedUids(userId).catch { if (it is CancellationException) throw it }
+                .collectLatest { blocked ->
+                    _uiState.update { it.copy(blockedUids = blocked) }
+                }
+        }
+        viewModelScope.launch {
+            repo.observeOwnResidentProfile(userId).catch { if (it is CancellationException) throw it }
+                .collectLatest { own ->
+                    _uiState.update { state ->
+                        val updatedTwin = if (own != null) {
+                            state.digitalTwinAgent.copy(
+                                enabled = own.digitalTwinEnabled,
+                                name = own.digitalTwinName.ifBlank { state.digitalTwinAgent.name },
+                                address = OntologicalAddress.parse(own.digitalTwinAddress)
+                                    ?: OntologicalAddress.forResidentTwin(userId),
+                            )
+                        } else state.digitalTwinAgent
+                        state.copy(ownResidentProfile = own, digitalTwinAgent = updatedTwin)
+                    }
+                }
+        }
+        viewModelScope.launch {
+            combine(
+                repo.observeDiscoverableResidents(userId),
+                repo.observeBlockedUids(userId),
+            ) { residents, blocked ->
+                residents.filter { it.userId !in blocked }
+            }.catch { if (it is CancellationException) throw it }
+                .collectLatest { filtered ->
+                    _uiState.update { it.copy(discoverableResidents = filtered) }
+                }
+        }
+        viewModelScope.launch {
+            repo.observeAccessiblePods(userId).catch { if (it is CancellationException) throw it }
+                .collectLatest { pods ->
+                    _uiState.update {
+                        it.copy(
+                            myPods = pods.filter { p -> userId in p.memberUids },
+                            publicPods = pods.filter { p -> p.visibility == "public" },
+                        )
+                    }
+                }
+        }
+        viewModelScope.launch {
+            repo.observeMyLifeVault(userId).catch { if (it is CancellationException) throw it }
+                .collectLatest { entries ->
+                    _uiState.update { it.copy(myLifeVaultEntries = entries) }
+                }
+        }
+        viewModelScope.launch {
+            repo.observeNotifications(userId).catch { if (it is CancellationException) throw it }
+                .collectLatest { notifs ->
+                    _uiState.update { it.copy(notifications = notifs) }
+                }
+        }
+    }
+
+    fun saveFullResidentIdentity(
+        displayName: String,
+        locationCity: String,
+        interestsCsv: String,
+        skillsCsv: String,
+        goalsAndDreams: String,
+        energeticOffering: String,
+        seekingSupport: String,
+        endeavors: String,
+        discoverable: Boolean,
+        shareLocation: Boolean,
+        openForExchange: Boolean,
+        avatarBase64: String?,
+        digitalTwinEnabled: Boolean,
+        digitalTwinName: String,
+    ) {
+        val chartId = _uiState.value.selectedChartId ?: return
+        val chart = _uiState.value.calculatedChart ?: return
+        val frameCharts = _uiState.value.allFrameCharts
+        val beacon = ResonanceEngine.beaconFromCharts(
+            userId = userId,
+            displayName = displayName,
+            tropicalChart = chart,
+            allFrameCharts = frameCharts,
+            locationCity = locationCity,
+            goalsAndDreams = goalsAndDreams,
+            energeticOffering = energeticOffering,
+            seekingSupport = seekingSupport,
+            openForExchange = openForExchange,
+        )
+        resonanceRepository.saveLocalCircleMeta(
+            LocalChartCircleMeta(
+                chartId = chartId,
+                locationCity = locationCity.trim(),
+                goalsAndDreams = goalsAndDreams.trim(),
+                energeticOffering = energeticOffering.trim(),
+                seekingSupport = seekingSupport.trim(),
+                openForExchange = openForExchange,
+            )
+        )
+        val profile = ResidentProfile(
+            id = userId,
+            userId = userId,
+            displayName = beacon.displayName,
+            hdType = beacon.hdType,
+            authority = beacon.authority,
+            profileCode = beacon.profileCode,
+            incarnationCross = beacon.incarnationCross,
+            incarnationQuarter = beacon.incarnationQuarter,
+            definedCenters = beacon.definedCenters,
+            activatedGates = beacon.activatedGates,
+            sunEarthGateLines = beacon.sunEarthGateLines,
+            draconicMeanSunGate = beacon.draconicMeanSunGate,
+            draconicTrueSunGate = beacon.draconicTrueSunGate,
+            faganSunGate = beacon.faganSunGate,
+            locationCity = locationCity.trim(),
+            timezoneId = beacon.timezoneId,
+            utcOffsetMinutes = beacon.utcOffsetMinutes,
+            interests = interestsCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() },
+            skills = skillsCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() },
+            goalsAndDreams = goalsAndDreams.trim(),
+            energeticOffering = energeticOffering.trim(),
+            seekingSupport = seekingSupport.trim(),
+            endeavors = endeavors.trim(),
+            discoverable = discoverable,
+            shareLocation = shareLocation,
+            openForExchange = openForExchange,
+            avatarBase64 = avatarBase64,
+            digitalTwinEnabled = digitalTwinEnabled,
+            digitalTwinName = digitalTwinName.trim().ifBlank { "Mirror Companion" },
+            digitalTwinAddress = OntologicalAddress.forResidentTwin(userId).uri,
+        )
+        _uiState.update { state ->
+            state.copy(
+                ownResidentProfile = profile,
+                digitalTwinAgent = state.digitalTwinAgent.copy(
+                    enabled = digitalTwinEnabled,
+                    name = profile.digitalTwinName,
+                    lastUpdatedMs = System.currentTimeMillis(),
+                ),
+            )
+        }
+        val repo = socialAndPodsRepo
+        if (!isCloudAccount || repo == null) {
+            _uiState.update { it.copy(snackbarMessage = "Resident identity saved locally.") }
+            return
+        }
+        viewModelScope.launch {
+            repo.upsertResidentProfile(profile)
+                .onSuccess {
+                    _uiState.update { it.copy(snackbarMessage = "Resident identity saved & synchronized to Resonance Network.") }
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(snackbarMessage = err.localizedMessage ?: "Resident identity sync failed.") }
+                }
+        }
+    }
+
+    fun saveMyLifeVaultEntry(
+        id: String?,
+        layerKey: String,
+        title: String,
+        content: String,
+        moodOrEnergy: String,
+        tagsCsv: String,
+    ) {
+        val entry = MyLifeVaultEntry(
+            id = id.orEmpty(),
+            userId = userId,
+            layerKey = layerKey,
+            title = title.trim(),
+            content = content.trim(),
+            moodOrEnergy = moodOrEnergy.trim(),
+            tags = tagsCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() },
+            sharedToCircle = false,
+        )
+        val repo = socialAndPodsRepo
+        if (!isCloudAccount || repo == null) {
+            _uiState.update { it.copy(snackbarMessage = "Sign in with Google to save to cloud My Life Vault.") }
+            return
+        }
+        viewModelScope.launch {
+            repo.upsertMyLifeVaultEntry(entry)
+                .onSuccess { _uiState.update { it.copy(snackbarMessage = "Saved to private My Life Vault.") } }
+                .onFailure { err -> _uiState.update { it.copy(snackbarMessage = err.localizedMessage ?: "Vault save failed.") } }
+        }
+    }
+
+    fun deleteMyLifeVaultEntry(entryId: String) {
+        val repo = socialAndPodsRepo ?: return
+        if (!isCloudAccount) return
+        viewModelScope.launch {
+            repo.deleteMyLifeVaultEntry(userId, entryId)
+                .onSuccess { _uiState.update { it.copy(snackbarMessage = "Removed from My Life Vault.") } }
+        }
+    }
+
+    fun shareMyLifeEntryToCircle(entry: MyLifeVaultEntry) {
+        val repo = socialAndPodsRepo
+        val chart = _uiState.value.calculatedChart
+        if (!isCloudAccount || repo == null) {
+            _uiState.update { it.copy(snackbarMessage = "Sign in with Google to share deliberately to Circle Social.") }
+            return
+        }
+        val authorName = _uiState.value.ownResidentProfile?.displayName?.ifBlank { null }
+            ?: chart?.input?.name ?: "Resident"
+        val badge = chart?.let { "${it.type.name} · ${it.profile.code}" } ?: "Resident"
+        viewModelScope.launch {
+            repo.createPost(
+                authorId = userId,
+                authorName = authorName,
+                authorBadge = badge,
+                authorAvatarBase64 = _uiState.value.ownResidentProfile?.avatarBase64,
+                tag = "MyLife Milestone",
+                bodyText = "${entry.title}\n\n${entry.content}",
+                imageBase64 = null,
+                visibility = "public",
+                provenanceState = ProvenanceEvidenceState.DIRECT_OBSERVATION,
+            ).onSuccess {
+                repo.upsertMyLifeVaultEntry(entry.copy(sharedToCircle = true))
+                _uiState.update { it.copy(snackbarMessage = "Shared selected milestone to Circle Social.") }
+            }.onFailure { err ->
+                _uiState.update { it.copy(snackbarMessage = err.localizedMessage ?: "Share failed.") }
+            }
+        }
+    }
+
+    fun shareLabFindingToCircle(claim: ClaimTrial) {
+        val repo = socialAndPodsRepo
+        val chart = _uiState.value.calculatedChart
+        if (!isCloudAccount || repo == null) {
+            _uiState.update { it.copy(snackbarMessage = "Sign in with Google to publish Science Lab findings to Circle Social.") }
+            return
+        }
+        val prov = when (claim.status) {
+            ClaimOutcomeStatus.PENDING -> ProvenanceEvidenceState.HYPOTHESIS
+            ClaimOutcomeStatus.PARTIAL -> ProvenanceEvidenceState.DIRECT_OBSERVATION
+            ClaimOutcomeStatus.CONFIRMED -> ProvenanceEvidenceState.VERIFIED_RESULT
+            ClaimOutcomeStatus.FALSIFIED -> ProvenanceEvidenceState.DIRECT_OBSERVATION
+        }
+        val authorName = _uiState.value.ownResidentProfile?.displayName?.ifBlank { null }
+            ?: chart?.input?.name ?: "Researcher"
+        val badge = chart?.let { "${it.type.name} · ${it.profile.code}" } ?: "Science Lab"
+        val body = buildString {
+            appendLine("[${claim.frameCategory.label} · ${prov.displayLabel} · ${claim.confidencePct}% confidence]")
+            appendLine("Claim: ${claim.claimStatement}")
+            if (claim.observableCriterion.isNotBlank()) appendLine("Criterion: ${claim.observableCriterion}")
+            if (claim.evidenceNotes.isNotBlank()) append("Evidence: ${claim.evidenceNotes}")
+        }.trim()
+        viewModelScope.launch {
+            repo.createPost(
+                authorId = userId,
+                authorName = authorName,
+                authorBadge = badge,
+                authorAvatarBase64 = _uiState.value.ownResidentProfile?.avatarBase64,
+                tag = "Science Lab Finding",
+                bodyText = body,
+                imageBase64 = null,
+                visibility = "public",
+                provenanceState = prov,
+            ).onSuccess {
+                _uiState.update { it.copy(snackbarMessage = "Published Science Lab finding (${prov.displayLabel}) to Circle.") }
+            }.onFailure { err ->
+                _uiState.update { it.copy(snackbarMessage = err.localizedMessage ?: "Publish failed.") }
+            }
+        }
+    }
+
+    fun markNotificationRead(notificationId: String) {
+        val repo = socialAndPodsRepo ?: return
+        if (!isCloudAccount) return
+        viewModelScope.launch { repo.markNotificationRead(userId, notificationId) }
+    }
+
+    fun blockResident(targetUid: String, reason: String = "Hidden by resident") {
+        val repo = socialAndPodsRepo ?: return
+        if (!isCloudAccount || targetUid == userId) return
+        viewModelScope.launch {
+            repo.blockResident(userId, targetUid, reason)
+                .onSuccess { _uiState.update { it.copy(snackbarMessage = "Resident blocked and removed from feeds.") } }
+        }
+    }
+
+    fun reportContent(targetType: String, targetId: String, reason: String) {
+        val repo = socialAndPodsRepo ?: return
+        if (!isCloudAccount) return
+        viewModelScope.launch {
+            repo.submitReport(userId, targetType, targetId, reason)
+                .onSuccess { _uiState.update { it.copy(snackbarMessage = "Report submitted for review.") } }
+        }
+    }
+
+    fun toggleDigitalTwin(enabled: Boolean, name: String, frameFocus: ZodiacFrame) {
+        val cleanName = name.trim().ifBlank { "Mirror Companion" }
+        _uiState.update { state ->
+            val note = if (enabled) "Twin enabled with read-only vault boundary ($cleanName)" else "Twin paused by resident"
+            state.copy(
+                digitalTwinAgent = state.digitalTwinAgent.copy(
+                    enabled = enabled,
+                    name = cleanName,
+                    activeFrameFocus = frameFocus,
+                    developmentalNotes = (listOf(note) + state.digitalTwinAgent.developmentalNotes).take(12),
+                    lastUpdatedMs = System.currentTimeMillis(),
+                ),
+                snackbarMessage = if (enabled) "Mirror Twin active (requires approval for external dispatches)." else "Mirror Twin paused.",
+            )
+        }
+        val own = _uiState.value.ownResidentProfile
+        val repo = socialAndPodsRepo
+        if (isCloudAccount && repo != null && own != null) {
+            viewModelScope.launch {
+                repo.upsertResidentProfile(
+                    own.copy(
+                        digitalTwinEnabled = enabled,
+                        digitalTwinName = cleanName,
+                        digitalTwinAddress = OntologicalAddress.forResidentTwin(userId).uri,
+                    )
+                )
+            }
+        }
+    }
+
+    fun dispatchSwarmProposal(targetAddressUri: String, intent: String, requiresHumanApproval: Boolean) {
+        val target = swarmBridge.resolveAddress(targetAddressUri)
+        if (target == null) {
+            _uiState.update { it.copy(snackbarMessage = "Invalid ontological address. Use onto://namespace/id/aspect.") }
+            return
+        }
+        val proposal = swarmBridge.proposeHandoff(
+            twin = _uiState.value.digitalTwinAgent,
+            targetAddress = target,
+            intent = intent,
+            requiresExplicitApproval = requiresHumanApproval,
+        )
+        _uiState.update { state ->
+            state.copy(
+                swarmProposalHistory = (listOf(proposal) + state.swarmProposalHistory).take(10),
+                snackbarMessage = proposal.protocolNote,
+            )
         }
     }
 
@@ -885,10 +1303,18 @@ class MainViewModel(
         private val repository: HumanDesignStore,
         private val studyLibrary: StudyLibraryStore,
         private val resonanceRepository: ResonanceRepository,
+        private val socialAndPodsRepo: FirestoreSocialAndPodsRepository? = null,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return MainViewModel(context.applicationContext, userId, repository, studyLibrary, resonanceRepository) as T
+            return MainViewModel(
+                appContext = context.applicationContext,
+                userId = userId,
+                repository = repository,
+                studyLibrary = studyLibrary,
+                resonanceRepository = resonanceRepository,
+                socialAndPodsRepo = socialAndPodsRepo,
+            ) as T
         }
     }
 }

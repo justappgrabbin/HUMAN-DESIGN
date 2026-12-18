@@ -24,11 +24,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.example.engine.BirthInput
 import com.example.engine.ResonanceMatchResult
 import com.example.engine.ZodiacFrame
-import androidx.compose.ui.platform.LocalContext
+import com.example.firebase.FirestoreSocialAndPodsRepository
 import com.example.firebase.OpportunityAndSocialStore
 import com.example.firebase.Resonance16Store
 import com.example.firebase.ResonanceLinkStatus
@@ -52,6 +53,18 @@ enum class ResonanceMode(
         subtitle = "Saved Circle pairing, Beacon profile & Exchange proposals",
         category = "Network & Exchange",
         testTag = "res_tab_directory",
+    ),
+    RESIDENT_IDENTITY(
+        label = "Resident Identity & Preferences",
+        subtitle = "Unified profile, skills, photo, consent toggles & Twin mirror",
+        category = "Identity & Profile",
+        testTag = "res_tab_resident_identity",
+    ),
+    PODS(
+        label = "Collaborative Pods & Groups",
+        subtitle = "Shared endeavors, Penta/Wa synergy, group chat & open roles",
+        category = "Pods & Co-Creation",
+        testTag = "res_tab_pods",
     ),
     OPPORTUNITY_ENGINE(
         label = "Enkronos Opportunity Engine",
@@ -107,6 +120,26 @@ fun ResonanceNetworkScreen(
     r16Store: Resonance16Store,
     onSelectChart: (String) -> Unit,
     onShowMessage: (String) -> Unit,
+    socialRepo: FirestoreSocialAndPodsRepository? = null,
+    onSaveResidentIdentity: (
+        displayName: String,
+        locationCity: String,
+        interestsCsv: String,
+        skillsCsv: String,
+        goalsAndDreams: String,
+        energeticOffering: String,
+        seekingSupport: String,
+        endeavors: String,
+        discoverable: Boolean,
+        shareLocation: Boolean,
+        openForExchange: Boolean,
+        avatarBase64: String?,
+        digitalTwinEnabled: Boolean,
+        digitalTwinName: String,
+    ) -> Unit = { _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
+    onBlockResident: (String, String) -> Unit = { _, _ -> },
+    onReportContent: (String, String, String) -> Unit = { _, _, _ -> },
+    onMarkNotificationRead: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var modeName by rememberSaveable { mutableStateOf(ResonanceMode.DIRECTORY.name) }
@@ -129,8 +162,8 @@ fun ResonanceNetworkScreen(
             modifier = Modifier
                 .widthIn(max = 820.dp)
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text(
                 text = "Resonance Network",
@@ -180,6 +213,55 @@ fun ResonanceNetworkScreen(
                     showHeaderAndSubTabs = false,
                 )
 
+                ResonanceMode.RESIDENT_IDENTITY -> {
+                    if (chart == null) {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Text("Select or create a birth chart first.")
+                        }
+                    } else {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                            Column(
+                                modifier = Modifier
+                                    .widthIn(max = 820.dp)
+                                    .fillMaxSize()
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                            ) {
+                                ResidentIdentitySection(
+                                    chart = chart,
+                                    state = state,
+                                    onSaveIdentity = onSaveResidentIdentity,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                ResonanceMode.PODS -> {
+                    if (chart == null) {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Text("Select or create a birth chart first.")
+                        }
+                    } else {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                            Column(
+                                modifier = Modifier
+                                    .widthIn(max = 820.dp)
+                                    .fillMaxSize()
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                            ) {
+                                PodsCollaborationSection(
+                                    chart = chart,
+                                    state = state,
+                                    socialRepo = socialRepo,
+                                    onShowMessage = onShowMessage,
+                                )
+                            }
+                        }
+                    }
+                }
+
                 ResonanceMode.SYNASTRY -> CyclesAndSynastryScreen(
                     state = state,
                     onUpdateTransitInstant = onUpdateTransitInstant,
@@ -205,8 +287,8 @@ fun ResonanceNetworkScreen(
                                 modifier = Modifier
                                     .widthIn(max = 820.dp)
                                     .fillMaxSize(),
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                                verticalArrangement = Arrangement.spacedBy(14.dp),
                             ) {
                                 item {
                                     PentaWaAndFormsContent(
@@ -231,7 +313,7 @@ fun ResonanceNetworkScreen(
                                     .widthIn(max = 820.dp)
                                     .fillMaxSize()
                                     .verticalScroll(rememberScrollState())
-                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
                             ) {
                                 OpportunityEngineSection(
                                     chart = chart,
@@ -239,6 +321,8 @@ fun ResonanceNetworkScreen(
                                     matches = state.resonanceMatches,
                                     store = oppSocialStore,
                                     onShowMessage = onShowMessage,
+                                    discoverableResidents = state.discoverableResidents,
+                                    publicPods = state.publicPods,
                                 )
                             }
                         }
@@ -257,12 +341,18 @@ fun ResonanceNetworkScreen(
                                     .widthIn(max = 820.dp)
                                     .fillMaxSize()
                                     .verticalScroll(rememberScrollState())
-                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
                             ) {
                                 CircleSocialSection(
                                     chart = chart,
                                     savedCharts = savedCharts,
                                     store = oppSocialStore,
+                                    state = state,
+                                    socialRepo = socialRepo,
+                                    onShowMessage = onShowMessage,
+                                    onBlockResident = onBlockResident,
+                                    onReportContent = onReportContent,
+                                    onMarkNotificationRead = onMarkNotificationRead,
                                 )
                             }
                         }
