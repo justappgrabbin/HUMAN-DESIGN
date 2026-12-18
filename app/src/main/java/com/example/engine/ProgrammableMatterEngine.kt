@@ -13,8 +13,14 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 
+enum class MatterSheetSize(val l: Int, val assetName: String, val label: String) {
+    L24(24, "matter_square24.json", "24×24 (576 particles · 12×12 puckers)"),
+    L48(48, "matter_square48.json", "48×48 (2,304 particles · 24×24 puckers)"),
+}
+
 data class MatterSheetTopology(
     val gridSizeL: Int,
+    val puckerGridDim: Int,
     val particleCount: Int,
     val sourceName: String,
     val ij: IntArray, // flattened [i0, j0, i1, j1, ...]
@@ -22,10 +28,11 @@ data class MatterSheetTopology(
     val bondsB: IntArray,
     val bondTypes: IntArray,
     val dihedrals: IntArray, // flattened 4-tuples
-    val puckerIndices: IntArray, // 144 nodes (12x12 where i%2==0 && j%2==0)
+    val puckerIndices: IntArray, // L/2 x L/2 nodes where i%2==0 && j%2==0
 )
 
 data class MatterSimParams(
+    val sheetSize: MatterSheetSize = MatterSheetSize.L24,
     val kT: Double = 0.08,
     val lam: Double = 1.6,
     val kappa: Double = 0.25,
@@ -38,6 +45,7 @@ data class MatterSimParams(
 
 data class MatterSimulationResult(
     val params: MatterSimParams,
+    val gridDim: Int,
     val energyPerParticle: Double,
     val bondEnergy: Double,
     val bendingEnergy: Double,
@@ -46,16 +54,21 @@ data class MatterSimulationResult(
     val directionDiversity: Double,
     val dominantFraction: Double,
     val centreFraction: Double,
-    val puckerGrid12x12: IntArray, // 144 well indices (0..12)
-    val settledZ: DoubleArray,     // out-of-plane heights for 576 particles
-)
+    val puckerGrid: IntArray, // gridDim * gridDim well indices (0..12)
+    val settledZ: DoubleArray, // out-of-plane heights for N particles
+) {
+    val puckerGrid12x12: IntArray get() = puckerGrid
+}
 
 data class MatterObjectiveSpec(
     val targetName: String,
-    val targetChecker: Double,
-    val targetDiversity: Double,
-    val targetCentre: Double,
-    val targetDominant: Double,
+    val understood: Boolean,
+    val matchedWords: List<String>,
+    val targetChecker: Double?,
+    val targetDiversity: Double?,
+    val targetCentre: Double?,
+    val targetDominant: Double?,
+    val targetEnergyLow: Double?,
     val rationale: String,
 )
 
@@ -65,6 +78,7 @@ data class MatterCandidateTrial(
     val params: MatterSimParams,
     val result: MatterSimulationResult,
     val lossScore: Double,
+    val qualityScore: Double,
 )
 
 data class MatterSearchResult(
@@ -75,9 +89,9 @@ data class MatterSearchResult(
 )
 
 /**
- * Native Kotlin implementation of Hanakata's 24x24 puckered-sheet programmable matter
- * (576 particles, 13 icosahedral pucker states, harmonic bonds A/C/D, dihedral bending,
- * external field coupling, overdamped Langevin dynamics) plus AutoMind r1.6 MatterSearch.
+ * Native Kotlin implementation of Hanakata's 24x24 and 48x48 puckered-sheet programmable matter
+ * (576 / 2304 particles, 13 icosahedral pucker states, harmonic bonds A/C/D, dihedral bending,
+ * external field coupling, overdamped Langevin dynamics, lam=0 two-state limit) plus AutoMind r1.6 MatterSearch.
  */
 object ProgrammableMatterEngine {
 
@@ -122,17 +136,18 @@ object ProgrammableMatterEngine {
     private val BOND_R0 = doubleArrayOf(1.0, sqrt(2.0), 1.0, sqrt(2.0))
     private val BOND_K = doubleArrayOf(36.0, 18.0, 42.0, 16.0)
 
-    @Volatile
-    private var topologyCache: MatterSheetTopology? = null
+    private val topologyCache = mutableMapOf<MatterSheetSize, MatterSheetTopology>()
 
-    fun loadTopology(context: Context? = null): MatterSheetTopology {
-        topologyCache?.let { return it }
+    fun loadTopology(
+        context: Context? = null,
+        sheetSize: MatterSheetSize = MatterSheetSize.L24,
+    ): MatterSheetTopology {
         synchronized(this) {
-            topologyCache?.let { return it }
-            val text = HdAssetLoader.readAssetText(context, "matter_square24.json")
+            topologyCache[sheetSize]?.let { return it }
+            val text = HdAssetLoader.readAssetText(context, sheetSize.assetName)
             val root = JSONObject(text)
             val l = root.getInt("L")
-            val source = root.optString("source", "matter_square24.json")
+            val source = root.optString("source", sheetSize.assetName)
             val ijArr = root.getJSONArray("ij")
             val n = ijArr.length()
             val ij = IntArray(n * 2)
@@ -171,6 +186,7 @@ object ProgrammableMatterEngine {
 
             val parsed = MatterSheetTopology(
                 gridSizeL = l,
+                puckerGridDim = l / 2,
                 particleCount = n,
                 sourceName = source,
                 ij = ij,
@@ -180,7 +196,7 @@ object ProgrammableMatterEngine {
                 dihedrals = dihedrals,
                 puckerIndices = puckList.toIntArray(),
             )
-            topologyCache = parsed
+            topologyCache[sheetSize] = parsed
             return parsed
         }
     }
@@ -189,7 +205,7 @@ object ProgrammableMatterEngine {
         params: MatterSimParams,
         context: Context? = null,
     ): MatterSimulationResult {
-        val topo = loadTopology(context)
+        val topo = loadTopology(context, params.sheetSize)
         val n = topo.particleCount
         val boxL = topo.gridSizeL.toDouble()
         val halfBox = boxL * 0.5
@@ -292,36 +308,38 @@ object ProgrammableMatterEngine {
                 }
             }
 
-            // 3) 13 icosahedral pucker well potential + external field on 144 pucker centers
+            // 3) 13 icosahedral pucker well potential (skipped when lam == 0 for original 2-state limit) + external field
             for (idx in topo.puckerIndices) {
                 val ux = wrapDelta(px[idx] - refX[idx])
                 val uy = wrapDelta(py[idx] - refY[idx])
                 val uz = pz[idx]
 
-                var bestW = 0
-                var bestD2 = Double.MAX_VALUE
-                for (w in 0 until 13) {
-                    val well = PUCKER_WELLS[w]
-                    val wx = ux - well[0]
-                    val wy = uy - well[1]
-                    val wz = uz - well[2]
-                    val d2 = wx * wx + wy * wy + wz * wz
-                    if (d2 < bestD2) {
-                        bestD2 = d2
-                        bestW = w
+                if (params.lam > 0.0) {
+                    var bestW = 0
+                    var bestD2 = Double.MAX_VALUE
+                    for (w in 0 until 13) {
+                        val well = PUCKER_WELLS[w]
+                        val wx = ux - well[0]
+                        val wy = uy - well[1]
+                        val wz = uz - well[2]
+                        val d2 = wx * wx + wy * wy + wz * wz
+                        if (d2 < bestD2) {
+                            bestD2 = d2
+                            bestW = w
+                        }
                     }
+                    val nearest = PUCKER_WELLS[bestW]
+                    val rx = ux - nearest[0]
+                    val ry = uy - nearest[1]
+                    val rz = uz - nearest[2]
+                    eWell += 0.5 * params.lam * bestD2
+                    fx[idx] -= params.lam * rx
+                    fy[idx] -= params.lam * ry
+                    fz[idx] -= params.lam * rz
                 }
-                val nearest = PUCKER_WELLS[bestW]
-                val rx = ux - nearest[0]
-                val ry = uy - nearest[1]
-                val rz = uz - nearest[2]
-                eWell += 0.5 * params.lam * bestD2
-                fx[idx] -= params.lam * rx
-                fy[idx] -= params.lam * ry
-                fz[idx] -= params.lam * rz
 
                 // External alignment field
-                if (params.fieldTargetWell == 0) {
+                if (params.fieldTargetWell == 0 && abs(params.fieldStrength) > 1e-6) {
                     // Flattening isotropic field toward center state 0
                     fx[idx] -= params.fieldStrength * ux
                     fy[idx] -= params.fieldStrength * uy
@@ -352,8 +370,9 @@ object ProgrammableMatterEngine {
             lastWellE = eWell
         }
 
-        // Classify 12x12 pucker centers into 13 states
-        val grid12 = IntArray(topo.puckerIndices.size)
+        // Classify L/2 x L/2 pucker centers into 13 states
+        val dim = topo.puckerGridDim
+        val puckerGrid = IntArray(topo.puckerIndices.size)
         val counts = IntArray(13)
         for (pIdx in topo.puckerIndices.indices) {
             val node = topo.puckerIndices[pIdx]
@@ -373,18 +392,18 @@ object ProgrammableMatterEngine {
                     bestW = w
                 }
             }
-            grid12[pIdx] = bestW
+            puckerGrid[pIdx] = bestW
             counts[bestW]++
         }
 
-        // Checkerboard order across 12x12 pucker sublattice (anti-correlated neighbors along z/state)
+        // Checkerboard order across pucker sublattice (anti-correlated neighbors along z/state)
         var altPairs = 0
         var totalPairs = 0
-        for (ry in 0 until 12) {
-            for (rx in 0 until 12) {
-                val a = grid12[ry * 12 + rx]
-                val bRight = grid12[ry * 12 + ((rx + 1) % 12)]
-                val bDown = grid12[((ry + 1) % 12) * 12 + rx]
+        for (ry in 0 until dim) {
+            for (rx in 0 until dim) {
+                val a = puckerGrid[ry * dim + rx]
+                val bRight = puckerGrid[ry * dim + ((rx + 1) % dim)]
+                val bDown = puckerGrid[((ry + 1) % dim) * dim + rx]
                 val za = PUCKER_WELLS[a][2]
                 val zr = PUCKER_WELLS[bRight][2]
                 val zd = PUCKER_WELLS[bDown][2]
@@ -393,9 +412,9 @@ object ProgrammableMatterEngine {
                 totalPairs += 2
             }
         }
-        val checkerOrder = altPairs.toDouble() / totalPairs.toDouble()
+        val checkerOrder = if (totalPairs > 0) altPairs.toDouble() / totalPairs.toDouble() else 0.0
 
-        val totalPuckers = grid12.size.toDouble()
+        val totalPuckers = puckerGrid.size.toDouble().coerceAtLeast(1.0)
         var entropy = 0.0
         var maxCount = 0
         for (w in 0 until 13) {
@@ -412,6 +431,7 @@ object ProgrammableMatterEngine {
 
         return MatterSimulationResult(
             params = params,
+            gridDim = dim,
             energyPerParticle = totalE,
             bondEnergy = lastBondE / n.toDouble(),
             bendingEnergy = lastBendE / n.toDouble(),
@@ -420,51 +440,61 @@ object ProgrammableMatterEngine {
             directionDiversity = diversity,
             dominantFraction = dominant,
             centreFraction = centre,
-            puckerGrid12x12 = grid12,
+            puckerGrid = puckerGrid,
             settledZ = pz,
         )
     }
 
+    private data class VocabRule(
+        val words: List<String>,
+        val targetField: String,
+        val targetValue: Double,
+    )
+
+    private val R16_VOCABULARY = listOf(
+        VocabRule(listOf("checker", "alternat", "antiferro", "contrast", "balance", "conflict", "split"), "checker_order", 0.90),
+        VocabRule(listOf("explore", "variety", "diverse", "options", "possibilit", "creative", "adapt", "entrop"), "direction_diversity", 0.85),
+        VocabRule(listOf("focus", "align", "agree", "together", "commit", "unite", "unify", "direction"), "dominant_fraction", 0.88),
+        VocabRule(listOf("rest", "still", "neutral", "centre", "center", "pause", "flat", "quiet", "calm", "ground"), "centre_fraction", 0.82),
+        VocabRule(listOf("tension", "stress", "strain", "pressure", "overwhelm", "burnout"), "energy_low", 0.90),
+    )
+
     fun parseIssueTargets(issueText: String): MatterObjectiveSpec {
         val q = issueText.lowercase()
-        return when {
-            q.contains("checker") || q.contains("alternat") || q.contains("antiferro") || q.contains("contrast") ->
-                MatterObjectiveSpec(
-                    targetName = "Antiferromagnetic Checkerboard Order",
-                    targetChecker = 0.90,
-                    targetDiversity = 0.35,
-                    targetCentre = 0.05,
-                    targetDominant = 0.50,
-                    rationale = "Maximizes alternating pucker polarity across neighboring sites with moderate stiffness.",
-                )
-            q.contains("flat") || q.contains("center") || q.contains("calm") || q.contains("ground") ->
-                MatterObjectiveSpec(
-                    targetName = "Flat / Center-State Relaxation",
-                    targetChecker = 0.15,
-                    targetDiversity = 0.20,
-                    targetCentre = 0.85,
-                    targetDominant = 0.85,
-                    rationale = "Drives puckers into neutral state 0 via strong flattening field and higher bending rigidity.",
-                )
-            q.contains("diverse") || q.contains("explor") || q.contains("entrop") || q.contains("adapt") ->
-                MatterObjectiveSpec(
-                    targetName = "High-Diversity Multi-Well Exploration",
-                    targetChecker = 0.50,
-                    targetDiversity = 0.82,
-                    targetCentre = 0.15,
-                    targetDominant = 0.25,
-                    rationale = "Increases thermal fluctuation kT and reduces external bias to sample all 12 icosahedral arms.",
-                )
-            else ->
-                MatterObjectiveSpec(
-                    targetName = "Coherent Aligned Domain",
-                    targetChecker = 0.25,
-                    targetDiversity = 0.28,
-                    targetCentre = 0.05,
-                    targetDominant = 0.82,
-                    rationale = "Locks sheet into a coherent target icosahedral direction under low noise and aligned field.",
-                )
+        val matchedWords = mutableListOf<String>()
+        val targets = mutableMapOf<String, Double>()
+        R16_VOCABULARY.forEach { rule ->
+            val hit = rule.words.firstOrNull { w -> q.contains(w) }
+            if (hit != null && rule.targetField !in targets) {
+                targets[rule.targetField] = rule.targetValue
+                matchedWords += hit
+            }
         }
+        val understood = matchedWords.isNotEmpty()
+        val targetName = when {
+            "checker_order" in targets -> "Antiferromagnetic Checkerboard Order"
+            "centre_fraction" in targets -> "Flat / Center-State Relaxation"
+            "direction_diversity" in targets -> "High-Diversity Multi-Well Exploration"
+            "energy_low" in targets -> "Low-Tension Relaxed Equilibrium"
+            "dominant_fraction" in targets -> "Coherent Aligned Domain"
+            else -> "Coherent Aligned Baseline (No direct vocabulary match)"
+        }
+        val rationale = if (understood) {
+            "Mapped r1.6 issue terms [${matchedWords.joinToString()}] -> ${targets.entries.joinToString { "${it.key}=${it.value}" }}."
+        } else {
+            "None of the issue words directly matched r1.6 targets; showing coherent baseline fallback without claiming word match."
+        }
+        return MatterObjectiveSpec(
+            targetName = targetName,
+            understood = understood,
+            matchedWords = matchedWords,
+            targetChecker = targets["checker_order"],
+            targetDiversity = targets["direction_diversity"],
+            targetCentre = targets["centre_fraction"],
+            targetDominant = targets["dominant_fraction"],
+            targetEnergyLow = targets["energy_low"],
+            rationale = rationale,
+        )
     }
 
     /**
@@ -472,48 +502,68 @@ object ProgrammableMatterEngine {
      */
     fun searchSheetForIssue(
         issueText: String,
+        sheetSize: MatterSheetSize = MatterSheetSize.L24,
         context: Context? = null,
     ): MatterSearchResult {
         val obj = parseIssueTargets(issueText)
-        fun score(res: MatterSimulationResult): Double =
-            abs(res.checkerOrder - obj.targetChecker) * 1.8 +
-                abs(res.directionDiversity - obj.targetDiversity) * 1.4 +
-                abs(res.centreFraction - obj.targetCentre) * 1.6 +
-                abs(res.dominantFraction - obj.targetDominant) * 1.5 +
-                res.energyPerParticle * 0.05
+        fun scorePair(res: MatterSimulationResult): Pair<Double, Double> {
+            val parts = mutableListOf<Double>()
+            obj.targetChecker?.let { parts += 1.0 - abs(res.checkerOrder - it).coerceIn(0.0, 1.0) }
+            obj.targetDiversity?.let { parts += 1.0 - abs(res.directionDiversity - it).coerceIn(0.0, 1.0) }
+            obj.targetCentre?.let { parts += 1.0 - abs(res.centreFraction - it).coerceIn(0.0, 1.0) }
+            obj.targetDominant?.let { parts += 1.0 - abs(res.dominantFraction - it).coerceIn(0.0, 1.0) }
+            obj.targetEnergyLow?.let { want ->
+                val got = 1.0 / (1.0 + max(res.energyPerParticle, 0.0))
+                parts += 1.0 - abs(got - want).coerceIn(0.0, 1.0)
+            }
+            if (parts.isEmpty()) {
+                parts += 1.0 - abs(res.dominantFraction - 0.82).coerceIn(0.0, 1.0)
+                parts += 1.0 - abs(res.checkerOrder - 0.25).coerceIn(0.0, 1.0)
+            }
+            val quality = (parts.average()).coerceIn(0.0, 1.0)
+            val loss = (1.0 - quality) + res.energyPerParticle * 0.04
+            return loss to quality
+        }
 
-        // Stage 1: Draft broad regime seeds
+        val simSteps = if (sheetSize == MatterSheetSize.L48) 35 else 75
+        // Stage 1: Draft broad regime seeds (including r1.6 lam=0 two-state baseline)
         val drafts = listOf(
-            "Low-Temp Aligned" to MatterSimParams(kT = 0.03, lam = 2.0, kappa = 0.35, fieldStrength = 0.75, fieldTargetWell = 1, steps = 70),
-            "Checkerboard Antiferro" to MatterSimParams(kT = 0.06, lam = 2.2, kappa = 0.08, fieldStrength = 0.05, fieldTargetWell = 1, steps = 70),
-            "Thermal Multi-Well" to MatterSimParams(kT = 0.28, lam = 1.1, kappa = 0.12, fieldStrength = 0.02, fieldTargetWell = 2, steps = 70),
-            "Flattening Field" to MatterSimParams(kT = 0.04, lam = 1.4, kappa = 0.65, fieldStrength = 0.90, fieldTargetWell = 0, steps = 70),
+            "Low-Temp Aligned" to MatterSimParams(sheetSize = sheetSize, kT = 0.03, lam = 2.0, kappa = 0.35, fieldStrength = 0.75, fieldTargetWell = 1, steps = simSteps),
+            "Checkerboard Antiferro" to MatterSimParams(sheetSize = sheetSize, kT = 0.06, lam = 2.2, kappa = 0.08, fieldStrength = 0.05, fieldTargetWell = 1, steps = simSteps),
+            "Two-State (lam=0)" to MatterSimParams(sheetSize = sheetSize, kT = 0.10, lam = 0.0, kappa = 0.30, fieldStrength = 0.0, fieldTargetWell = 1, steps = simSteps),
+            "Thermal Multi-Well" to MatterSimParams(sheetSize = sheetSize, kT = 0.28, lam = 1.1, kappa = 0.12, fieldStrength = 0.02, fieldTargetWell = 2, steps = simSteps),
+            "Flattening Field" to MatterSimParams(sheetSize = sheetSize, kT = 0.04, lam = 1.4, kappa = 0.65, fieldStrength = 0.90, fieldTargetWell = 0, steps = simSteps),
         ).map { (label, p) ->
             val sim = simulate(p, context)
-            MatterCandidateTrial("Draft", label, p, sim, score(sim))
+            val (loss, qual) = scorePair(sim)
+            MatterCandidateTrial("Draft", label, p, sim, loss, qual)
         }
 
         val bestDraft = drafts.minBy { it.lossScore }
 
         // Stage 2: Improve around best draft
+        val impSteps = if (sheetSize == MatterSheetSize.L48) 45 else 85
         val improveCandidates = listOf(
-            "Refine Stiffness+" to bestDraft.params.copy(kappa = (bestDraft.params.kappa + 0.18).coerceAtMost(1.0), steps = 85),
-            "Refine Field+" to bestDraft.params.copy(fieldStrength = (bestDraft.params.fieldStrength + 0.25).coerceAtMost(1.2), steps = 85),
-            "Refine Well Depth+" to bestDraft.params.copy(lam = (bestDraft.params.lam + 0.5).coerceAtMost(3.2), steps = 85),
+            "Refine Stiffness+" to bestDraft.params.copy(kappa = (bestDraft.params.kappa + 0.18).coerceAtMost(1.0), steps = impSteps),
+            "Refine Field+" to bestDraft.params.copy(fieldStrength = (bestDraft.params.fieldStrength + 0.25).coerceAtMost(1.2), steps = impSteps),
+            "Refine Well Depth+" to bestDraft.params.copy(lam = (bestDraft.params.lam + 0.5).coerceAtMost(3.2), steps = impSteps),
         ).map { (label, p) ->
             val sim = simulate(p, context)
-            MatterCandidateTrial("Improve", label, p, sim, score(sim))
+            val (loss, qual) = scorePair(sim)
+            MatterCandidateTrial("Improve", label, p, sim, loss, qual)
         }
 
         val bestImprove = (drafts + improveCandidates).minBy { it.lossScore }
 
         // Stage 3: Fine HPO temperature & field micro-tuning
+        val hpoSteps = if (sheetSize == MatterSheetSize.L48) 55 else 100
         val hpoCandidates = listOf(
-            "HPO Cool Anneal" to bestImprove.params.copy(kT = (bestImprove.params.kT * 0.5).coerceAtLeast(0.015), steps = 100),
-            "HPO Warm Jitter" to bestImprove.params.copy(kT = (bestImprove.params.kT * 1.4).coerceAtMost(0.40), steps = 100),
+            "HPO Cool Anneal" to bestImprove.params.copy(kT = (bestImprove.params.kT * 0.5).coerceAtLeast(0.015), steps = hpoSteps),
+            "HPO Warm Jitter" to bestImprove.params.copy(kT = (bestImprove.params.kT * 1.4).coerceAtMost(0.40), steps = hpoSteps),
         ).map { (label, p) ->
             val sim = simulate(p, context)
-            MatterCandidateTrial("HPO", label, p, sim, score(sim))
+            val (loss, qual) = scorePair(sim)
+            MatterCandidateTrial("HPO", label, p, sim, loss, qual)
         }
 
         val allTrials = drafts + improveCandidates + hpoCandidates

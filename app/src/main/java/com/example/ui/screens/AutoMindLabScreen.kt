@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.CompareArrows
@@ -24,17 +25,21 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -65,6 +70,7 @@ import com.example.engine.CultivationLayer
 import com.example.engine.CyclesAndEphemerisEngine
 import com.example.engine.DecisionAndCultivationEngine
 import com.example.engine.DreamRaveEngine
+import com.example.engine.MatterSheetSize
 import com.example.engine.MatterSimParams
 import com.example.engine.MatterSimulationResult
 import com.example.engine.PdfReportExporter
@@ -73,6 +79,7 @@ import com.example.engine.SourceCitationEngine
 import com.example.engine.VariablesEngine
 import com.example.firebase.CultivationProfile
 import com.example.firebase.NodeCalculationMode
+import com.example.firebase.PlayableExperimentEntry
 import com.example.firebase.Resonance16Snapshot
 import com.example.firebase.Resonance16Store
 import com.example.firebase.SavedChart
@@ -143,6 +150,9 @@ fun AutoMindWorkbenchSection(
             WorkbenchMode.AUTOMIND_SEARCH -> AutoMindBm25AndSearchContent(
                 chart = chart,
                 studyDocs = studyDocs,
+                chartId = chartId,
+                r16Store = r16Store,
+                onShowMessage = onShowMessage,
             )
             WorkbenchMode.DECISION_CABINET -> DecisionCabinetContent(
                 chart = chart,
@@ -154,6 +164,8 @@ fun AutoMindWorkbenchSection(
                 chart = chart,
                 r16State = r16State,
                 r16Store = r16Store,
+                chartId = chartId,
+                onShowMessage = onShowMessage,
             )
         }
     }
@@ -482,6 +494,7 @@ fun TrackersCompareAndPdfContent(
 @Composable
 fun ProgrammableMatterLabContent() {
     val scope = rememberCoroutineScope()
+    var sheetSize by remember { mutableStateOf(MatterSheetSize.L24) }
     var kT by remember { mutableFloatStateOf(0.08f) }
     var lam by remember { mutableFloatStateOf(1.6f) }
     var kappa by remember { mutableFloatStateOf(0.25f) }
@@ -494,14 +507,15 @@ fun ProgrammableMatterLabContent() {
     var simResult by remember {
         mutableStateOf<MatterSimulationResult?>(null)
     }
-    LaunchedEffect(kT, lam, kappa, fieldStr, targetWell) {
+    LaunchedEffect(sheetSize, kT, lam, kappa, fieldStr, targetWell) {
         val params = MatterSimParams(
+            sheetSize = sheetSize,
             kT = kT.toDouble(),
             lam = lam.toDouble(),
             kappa = kappa.toDouble(),
             fieldStrength = fieldStr.toDouble(),
             fieldTargetWell = targetWell,
-            steps = 75,
+            steps = if (sheetSize == MatterSheetSize.L48) 45 else 75,
         )
         simResult = withContext(Dispatchers.Default) {
             runCatching { ProgrammableMatterEngine.simulate(params) }.getOrNull()
@@ -518,10 +532,34 @@ fun ProgrammableMatterLabContent() {
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large),
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Programmable Matter (Hanakata 24×24 Sheet)", style = MaterialTheme.typography.titleLarge)
-            Text("576 particles · 144 pucker centers (12×12) across 13 icosahedral pucker states. Tap any cell to inspect.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val gridDim = simResult?.gridDim ?: (sheetSize.l / 2)
+            Text("Programmable Matter (Hanakata ${sheetSize.l}×${sheetSize.l} Sheet)", style = MaterialTheme.typography.titleLarge)
+            Text(
+                "${sheetSize.l * sheetSize.l} particles · ${gridDim * gridDim} pucker centers (${gridDim}×${gridDim}) across 13 icosahedral pucker states. Tap any cell to inspect.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            GroupedDropdownSelector(
+                categoryLabel = "Sheet Geometry",
+                selectedValue = sheetSize,
+                options = remember {
+                    listOf(
+                        DropdownOption(MatterSheetSize.L24, "24×24 Lattice", "576 particles · 12×12 pucker centers (fast interactive)", "Hanakata Geometries", "matter_size_24"),
+                        DropdownOption(MatterSheetSize.L48, "48×48 Lattice", "2,304 particles · 24×24 pucker centers (r1.6 verified scale)", "Hanakata Geometries", "matter_size_48"),
+                    )
+                },
+                onSelect = { chosen ->
+                    sheetSize = chosen
+                    selectedCell = null
+                },
+                anchorTestTag = "matter_sheet_size_dropdown",
+                leadingIcon = Icons.Outlined.Layers,
+                compact = true,
+            )
 
             val activeRegime = when {
+                lam <= 0.001f -> "two_state"
                 kT < 0.05f && fieldStr >= 0.7f -> "aligned"
                 kappa >= 0.45f && fieldStr < 0.25f -> "checker"
                 kT >= 0.28f -> "melt"
@@ -535,6 +573,7 @@ fun ProgrammableMatterLabContent() {
                     listOf(
                         DropdownOption("aligned", "Field Aligned", "Low kT (0.03), high polarizing field to Arm Well 3", "Ordered", "matter_regime_aligned"),
                         DropdownOption("checker", "Checkerboard Domain", "Strong alternating coupling κ=0.55, low field", "Patterned", "matter_regime_checker"),
+                        DropdownOption("two_state", "Two-State (lam=0)", "Hanakata 2-state limit without 13-well pinning (r1.6 baseline)", "Baseline", "matter_regime_two_state"),
                         DropdownOption("melt", "Critical Melt", "High thermal fluctuations kT=0.34", "Disordered", "matter_regime_melt"),
                         DropdownOption("flat", "Flat Reference", "Strong field polarizing lattice to Center Well 0", "Ordered", "matter_regime_flat"),
                         DropdownOption("custom", "Custom Sliders", "Manual kT, Field & Arm parameters below", "Manual", "matter_regime_custom"),
@@ -544,6 +583,7 @@ fun ProgrammableMatterLabContent() {
                     when (key) {
                         "aligned" -> { kT = 0.03f; lam = 1.6f; kappa = 0.25f; fieldStr = 0.85f; targetWell = 3 }
                         "checker" -> { kT = 0.06f; lam = 2.0f; kappa = 0.55f; fieldStr = 0.10f; targetWell = 1 }
+                        "two_state" -> { kT = 0.10f; lam = 0.0f; kappa = 0.30f; fieldStr = 0.0f; targetWell = 1 }
                         "melt" -> { kT = 0.34f; lam = 1.4f; kappa = 0.15f; fieldStr = 0.05f; targetWell = 0 }
                         "flat" -> { kT = 0.05f; lam = 1.8f; kappa = 0.20f; fieldStr = 0.75f; targetWell = 0 }
                     }
@@ -553,7 +593,7 @@ fun ProgrammableMatterLabContent() {
                 compact = true,
             )
 
-            // 12x12 live pucker well grid Canvas
+            // Live gridDim x gridDim pucker well grid Canvas
             val wellColors = remember {
                 listOf(
                     Color(0xFF475569), // 0 center
@@ -562,34 +602,36 @@ fun ProgrammableMatterLabContent() {
                     Color(0xFFC084FC), Color(0xFFA78BFA), Color(0xFF818CF8), Color(0xFF60A5FA),
                 )
             }
-            val activeGrid = simResult?.puckerGrid12x12
+            val activeGrid = simResult?.puckerGrid
+            val activeDim = simResult?.gridDim ?: (sheetSize.l / 2)
             val highlightStroke = MaterialTheme.colorScheme.onSurface
             Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(1.4f)
-                    .pointerInput(Unit) {
+                    .pointerInput(activeDim) {
                         detectTapGestures { offset ->
-                            if (size.width <= 40 || size.height <= 40) return@detectTapGestures
-                            val rx = ((offset.x / size.width) * 12f).toInt().coerceIn(0, 11)
-                            val ry = ((offset.y / size.height) * 12f).toInt().coerceIn(0, 11)
+                            if (size.width <= 40 || size.height <= 40 || activeDim <= 0) return@detectTapGestures
+                            val rx = ((offset.x / size.width) * activeDim.toFloat()).toInt().coerceIn(0, activeDim - 1)
+                            val ry = ((offset.y / size.height) * activeDim.toFloat()).toInt().coerceIn(0, activeDim - 1)
                             selectedCell = rx to ry
                         }
                     }
                     .testTag("matter_lattice_canvas"),
             ) {
-                if (size.width <= 40f || size.height <= 40f || activeGrid == null || activeGrid.size < 144) {
+                if (size.width <= 40f || size.height <= 40f || activeGrid == null || activeGrid.size < activeDim * activeDim) {
                     return@Canvas
                 }
-                val cellW = size.width / 12f
-                val cellH = size.height / 12f
-                val drawW = (cellW - 3f).coerceAtLeast(1f)
-                val drawH = (cellH - 3f).coerceAtLeast(1f)
-                for (ry in 0 until 12) {
-                    for (rx in 0 until 12) {
-                        val wIdx = activeGrid[ry * 12 + rx].coerceIn(0, 12)
-                        val left = rx * cellW + 1.5f
-                        val top = ry * cellH + 1.5f
+                val cellW = size.width / activeDim.toFloat()
+                val cellH = size.height / activeDim.toFloat()
+                val pad = if (activeDim > 16) 1f else 1.5f
+                val drawW = (cellW - pad * 2f).coerceAtLeast(1f)
+                val drawH = (cellH - pad * 2f).coerceAtLeast(1f)
+                for (ry in 0 until activeDim) {
+                    for (rx in 0 until activeDim) {
+                        val wIdx = activeGrid[ry * activeDim + rx].coerceIn(0, 12)
+                        val left = rx * cellW + pad
+                        val top = ry * cellH + pad
                         drawRect(
                             color = wellColors[wIdx],
                             topLeft = Offset(left, top),
@@ -608,14 +650,17 @@ fun ProgrammableMatterLabContent() {
             }
 
             selectedCell?.let { (rx, ry) ->
-                val grid = simResult?.puckerGrid12x12
-                val wVal = if (grid != null && grid.size >= 144) grid[ry * 12 + rx] else 0
-                val pStateLabel = if (wVal == 0) "Center Equilibrium (Flat State 0)" else "Icosahedral Arm Well $wVal (${wVal * 30}°)"
-                Text(
-                    text = "Cell ($rx, $ry) · 2×2 Particles (${rx * 2}..${rx * 2 + 1}, ${ry * 2}..${ry * 2 + 1}): $pStateLabel",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.secondary,
-                )
+                val grid = simResult?.puckerGrid
+                val dim = simResult?.gridDim ?: activeDim
+                if (rx in 0 until dim && ry in 0 until dim) {
+                    val wVal = if (grid != null && grid.size >= dim * dim) grid[ry * dim + rx] else 0
+                    val pStateLabel = if (wVal == 0) "Center Equilibrium (Flat State 0)" else "Icosahedral Arm Well $wVal (${wVal * 30}°)"
+                    Text(
+                        text = "Cell ($rx, $ry) · 2×2 Particles (${rx * 2}..${rx * 2 + 1}, ${ry * 2}..${ry * 2 + 1}): $pStateLabel",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.secondary,
+                    )
+                }
             }
 
             simResult?.let { sim ->
@@ -625,17 +670,20 @@ fun ProgrammableMatterLabContent() {
                     color = MaterialTheme.colorScheme.primary,
                 )
             } ?: Text(
-                "Simulating 576-particle Langevin lattice...",
+                "Simulating ${sheetSize.l * sheetSize.l}-particle Langevin lattice...",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
-            Text("Temperature kT=${"%.2f".format(kT)} · Field=${"%.2f".format(fieldStr)} (Well $targetWell)", style = MaterialTheme.typography.labelSmall)
+            Text("Temperature kT=${"%.2f".format(kT)} · lam=${"%.2f".format(lam)} · Field=${"%.2f".format(fieldStr)} (Well $targetWell)", style = MaterialTheme.typography.labelSmall)
             Slider(value = kT, onValueChange = { kT = it }, valueRange = 0.01f..0.40f)
             Slider(value = fieldStr, onValueChange = { fieldStr = it }, valueRange = 0.0f..1.2f)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { targetWell = 0 }) { Text("Flat Well 0") }
                 OutlinedButton(onClick = { targetWell = (targetWell % 12) + 1 }) { Text("Cycle Arm (${targetWell}/12)") }
+                OutlinedButton(onClick = { lam = if (lam > 0.05f) 0.0f else 1.6f }) {
+                    Text(if (lam <= 0.05f) "Enable 13-Well" else "Set lam=0")
+                }
             }
 
             OutlinedTextField(
@@ -651,7 +699,7 @@ fun ProgrammableMatterLabContent() {
                     isSearching = true
                     scope.launch {
                         val res = withContext(Dispatchers.Default) {
-                            runCatching { ProgrammableMatterEngine.searchSheetForIssue(issueQuery) }.getOrNull()
+                            runCatching { ProgrammableMatterEngine.searchSheetForIssue(issueQuery, sheetSize) }.getOrNull()
                         }
                         isSearching = false
                         if (res != null) {
@@ -679,7 +727,10 @@ fun ProgrammableMatterLabContent() {
                 ) {
                     Text("Target Regime: ${sr.objective.targetName}", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                     Text(sr.objective.rationale, style = MaterialTheme.typography.bodySmall)
-                    Text("Winner: [${sr.bestTrial.stage}] ${sr.bestTrial.label} (Loss=${"%.3f".format(sr.bestTrial.lossScore)})", style = MaterialTheme.typography.labelMedium)
+                    Text(
+                        "Winner: [${sr.bestTrial.stage}] ${sr.bestTrial.label} (Quality=${"%.2f".format(sr.bestTrial.qualityScore)}, Loss=${"%.3f".format(sr.bestTrial.lossScore)})",
+                        style = MaterialTheme.typography.labelMedium,
+                    )
                 }
             }
         }
@@ -690,11 +741,15 @@ fun ProgrammableMatterLabContent() {
 fun AutoMindBm25AndSearchContent(
     chart: CalculatedChart,
     studyDocs: List<StudyReferenceDoc>,
+    chartId: String = "default",
+    r16Store: Resonance16Store? = null,
+    onShowMessage: (String) -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     var query by remember { mutableStateOf("graph representation attention forecasting") }
     var isRunning by remember { mutableStateOf(false) }
     var searchReport by remember { mutableStateOf<com.example.engine.AdaptiveSearchReport?>(null) }
+    var activePlaySession by remember { mutableStateOf<PlayableExperimentEntry?>(null) }
 
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -751,8 +806,47 @@ fun AutoMindBm25AndSearchContent(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.secondary,
                 )
+                if (r16Store != null) {
+                    OutlinedButton(
+                        onClick = {
+                            val optA = rep.winningCandidate.optionA.ifBlank { "Option A (Focus)" }
+                            val optB = rep.winningCandidate.optionB.ifBlank { "Option B (Contrast)" }
+                            val sealed = r16Store.sealPlayableExperiment(
+                                chartId = chartId,
+                                title = "AutoMind 6D: ${query.take(56)}",
+                                source = "AutoMind 6D",
+                                predictionStatement = rep.winningCandidate.observableCriterion,
+                                optionA = optA,
+                                optionB = optB,
+                                targetOption = optA,
+                                prompts = List(3) { r -> "Round ${r + 1}: Which A/B branch held true in lived test?" },
+                                rounds = 3,
+                            )
+                            activePlaySession = sealed
+                        },
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("seal_automind_play_btn"),
+                    ) {
+                        Icon(Icons.Outlined.PlayArrow, contentDescription = null)
+                        Spacer(Modifier.height(0.dp))
+                        Text("Seal & Play 3-Round A/B Hypothesis")
+                    }
+                }
             }
         }
+    }
+
+    activePlaySession?.let { session ->
+        PlaySessionDialog(
+            experiment = session,
+            onDismiss = { activePlaySession = null },
+            onComplete = { choices ->
+                val done = r16Store?.completePlayableExperiment(session.id, choices)
+                activePlaySession = null
+                if (done != null) {
+                    onShowMessage("AutoMind A/B outcome: ${done.status} (${done.outcomeSummary})")
+                }
+            },
+        )
     }
 }
 
@@ -858,6 +952,8 @@ fun CultivationAndStellarContent(
     chart: CalculatedChart,
     r16State: Resonance16Snapshot,
     r16Store: Resonance16Store,
+    chartId: String = "default",
+    onShowMessage: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
     var activeLayer by remember { mutableStateOf(CultivationLayer.BODY_OS) }
@@ -866,10 +962,24 @@ fun CultivationAndStellarContent(
     var currentPattern by remember(r16State.cultivationProfile) { mutableStateOf(r16State.cultivationProfile.currentPattern) }
     var riskSignal by remember(r16State.cultivationProfile) { mutableStateOf(r16State.cultivationProfile.riskSignal) }
     var soundingBoard by remember(r16State.cultivationProfile) { mutableStateOf(r16State.cultivationProfile.soundingBoard) }
+    var cultivationEnabled by remember(r16State.cultivationProfile.enabled) { mutableStateOf(r16State.cultivationProfile.enabled) }
+    var initialLayerNum by remember(r16State.cultivationProfile.initialLayer) {
+        mutableIntStateOf(r16State.cultivationProfile.initialLayer.coerceIn(1, 6))
+    }
     var briefText by remember { mutableStateOf("") }
+    var activeCultivationSession by remember { mutableStateOf<PlayableExperimentEntry?>(null) }
 
     var stellarSystemId by remember { mutableStateOf(DecisionAndCultivationEngine.STELLAR_SYSTEMS.first().id) }
+    var expTitle by remember { mutableStateOf("") }
+    var expQuestion by remember { mutableStateOf("") }
+    var expHypothesis by remember { mutableStateOf("") }
+    var expProgram by remember { mutableStateOf("Stellar Proximology") }
+    var selectedExpId by remember(r16State.stellarExperiments) {
+        mutableStateOf(r16State.stellarExperiments.firstOrNull()?.id ?: "")
+    }
+    var obsText by remember { mutableStateOf("") }
     var findingStatement by remember { mutableStateOf("") }
+    var findingReviewedPublic by remember { mutableStateOf(false) }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Card(
@@ -881,6 +991,52 @@ fun CultivationAndStellarContent(
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("MyLife 6-Layer OS Cultivation", style = MaterialTheme.typography.titleLarge)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Autonomous Practice Loop (Opt-In)", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                    Switch(
+                        checked = cultivationEnabled,
+                        onCheckedChange = { checked ->
+                            cultivationEnabled = checked
+                            r16Store.saveCultivationProfile(
+                                CultivationProfile(
+                                    northStar = northStar,
+                                    quarterGoal = quarterGoal,
+                                    currentPattern = currentPattern,
+                                    riskSignal = riskSignal,
+                                    soundingBoard = soundingBoard,
+                                    enabled = checked,
+                                    initialLayer = initialLayerNum,
+                                ),
+                                chartId = chartId,
+                            )
+                            onShowMessage(if (checked) "Autonomous cultivation opt-in enabled & cycle seeded." else "Autonomous cultivation paused; logs preserved.")
+                        },
+                        modifier = Modifier.testTag("cultivation_enabled_switch"),
+                    )
+                }
+
+                GroupedDropdownSelector(
+                    categoryLabel = "Initial Autonomous Layer (L1–L6)",
+                    selectedValue = initialLayerNum,
+                    options = remember {
+                        CultivationLayer.entries.mapIndexed { idx, layer ->
+                            DropdownOption(
+                                value = idx + 1,
+                                label = "L${idx + 1} · ${layer.title}",
+                                subtitle = layer.domainFocus,
+                            )
+                        }
+                    },
+                    onSelect = { initialLayerNum = it },
+                    anchorTestTag = "cultivation_initial_layer_dropdown",
+                    leadingIcon = Icons.Outlined.Layers,
+                    compact = true,
+                )
+
                 GroupedDropdownSelector(
                     categoryLabel = "MyLife OS Cultivation Layer",
                     selectedValue = activeLayer,
@@ -904,29 +1060,83 @@ fun CultivationAndStellarContent(
                 OutlinedTextField(value = riskSignal, onValueChange = { riskSignal = it }, label = { Text("Not-Self Risk Signal") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = soundingBoard, onValueChange = { soundingBoard = it }, label = { Text("Sounding Board Question") }, modifier = Modifier.fillMaxWidth())
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = {
-                        r16Store.saveCultivationProfile(CultivationProfile(northStar, quarterGoal, currentPattern, riskSignal, soundingBoard))
-                        briefText = DecisionAndCultivationEngine.buildCultivationAssistanceBrief(northStar, quarterGoal, currentPattern, riskSignal, soundingBoard, chart, activeLayer)
-                    }) { Text("Save & Generate Brief") }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Button(
+                        onClick = {
+                            r16Store.saveCultivationProfile(
+                                CultivationProfile(
+                                    northStar = northStar,
+                                    quarterGoal = quarterGoal,
+                                    currentPattern = currentPattern,
+                                    riskSignal = riskSignal,
+                                    soundingBoard = soundingBoard,
+                                    enabled = cultivationEnabled,
+                                    initialLayer = initialLayerNum,
+                                ),
+                                chartId = chartId,
+                            )
+                            briefText = DecisionAndCultivationEngine.buildCultivationAssistanceBrief(
+                                northStar, quarterGoal, currentPattern, riskSignal, soundingBoard, chart, activeLayer,
+                            )
+                            onShowMessage("Cultivation profile & assistance brief updated.")
+                        },
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("save_cultivation_brief_btn"),
+                    ) { Text("Save & Generate Brief") }
+
+                    OutlinedButton(
+                        onClick = {
+                            val cyc = r16Store.triggerCultivationCycle(chartId, "manual-cycle")
+                            onShowMessage("Cultivation cycle L${cyc.layerNumber}: ${cyc.status}")
+                        },
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("trigger_cultivation_cycle_btn"),
+                    ) { Text("Run Practice Cycle") }
+
                     if (briefText.isNotBlank()) {
-                        OutlinedButton(onClick = {
-                            runCatching {
-                                context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
-                                    type = "text/plain"
-                                    putExtra(Intent.EXTRA_TEXT, briefText)
-                                }, "Share Assistance Brief"))
-                            }
-                        }) { Text("Share Brief") }
+                        OutlinedButton(
+                            onClick = {
+                                runCatching {
+                                    context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_TEXT, briefText)
+                                    }, "Share Assistance Brief"))
+                                }
+                            },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) { Text("Share Brief") }
                     }
                 }
                 if (briefText.isNotBlank()) {
                     Text(briefText, style = MaterialTheme.typography.bodySmall, modifier = Modifier.background(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.shapes.small).padding(10.dp))
                 }
+
+                val openPractice = r16State.playableExperiments.firstOrNull {
+                    (it.chartId == chartId || it.chartId == "default") && it.source == "Cultivation Practice" && it.status == "Sealed"
+                }
+                if (openPractice != null) {
+                    Button(
+                        onClick = { activeCultivationSession = openPractice },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("play_cultivation_session_btn"),
+                    ) {
+                        Icon(Icons.Outlined.PlayArrow, contentDescription = null)
+                        Text("Play 3-Round Practice: ${openPractice.title}")
+                    }
+                }
+
+                val cycles = r16State.cultivationCycles.filter { it.chartId == chartId || it.chartId == "default" }
+                if (cycles.isNotEmpty()) {
+                    Text("Cultivation Cycle Ledger (${cycles.size}):", style = MaterialTheme.typography.titleSmall)
+                    cycles.take(4).forEach { cyc ->
+                        Text(
+                            "• L${cyc.layerNumber} [${cyc.status}] (${cyc.triggerSource}): ${cyc.rationale}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
             }
         }
 
-        // Stellar Lab 7-System & 5-State Provenance
+        // Stellar Lab 7-System, Experiments, Independent Observations & 5-State Provenance
         Card(
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
             shape = MaterialTheme.shapes.large,
@@ -935,7 +1145,7 @@ fun CultivationAndStellarContent(
                 .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large),
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Stellar Lab 5-State Provenance & Epistemic Registry", style = MaterialTheme.typography.titleLarge)
+                Text("Stellar Lab Experiments, Observations & Provenance", style = MaterialTheme.typography.titleLarge)
                 GroupedDropdownSelector(
                     categoryLabel = "Stellar System / Framework",
                     selectedValue = stellarSystemId,
@@ -953,17 +1163,124 @@ fun CultivationAndStellarContent(
                     leadingIcon = Icons.Outlined.Psychology,
                     compact = true,
                 )
-                OutlinedTextField(value = findingStatement, onValueChange = { findingStatement = it }, label = { Text("Log Cross-System Observation") }, modifier = Modifier.fillMaxWidth())
-                Button(onClick = {
-                    if (findingStatement.isNotBlank()) {
-                        r16Store.addStellarFinding(stellarSystemId, findingStatement, "Initial chart prediction")
-                        findingStatement = ""
-                    }
-                }) { Text("Add Predicted Finding") }
 
-                r16State.stellarFindings.take(5).forEach { f ->
+                OutlinedTextField(
+                    value = expTitle,
+                    onValueChange = { expTitle = it },
+                    label = { Text("New Stellar Experiment Title") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("stellar_exp_title_input"),
+                )
+                OutlinedTextField(
+                    value = expQuestion,
+                    onValueChange = { expQuestion = it },
+                    label = { Text("Research Question") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = expHypothesis,
+                    onValueChange = { expHypothesis = it },
+                    label = { Text("Testable Hypothesis") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = expProgram,
+                    onValueChange = { expProgram = it },
+                    label = { Text("Program / Protocol Name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedButton(
+                    onClick = {
+                        if (expTitle.isNotBlank() && expQuestion.isNotBlank()) {
+                            val created = r16Store.addStellarExperiment(stellarSystemId, expTitle, expQuestion, expHypothesis, expProgram)
+                            selectedExpId = created.id
+                            expTitle = ""; expQuestion = ""; expHypothesis = ""
+                            onShowMessage("Stellar experiment '${created.title}' registered.")
+                        } else {
+                            onShowMessage("Enter experiment title and question first.")
+                        }
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("create_stellar_experiment_btn"),
+                ) { Text("Create Stellar Experiment") }
+
+                if (r16State.stellarExperiments.isNotEmpty()) {
+                    GroupedDropdownSelector(
+                        categoryLabel = "Active Stellar Experiment (${r16State.stellarExperiments.size})",
+                        selectedValue = selectedExpId.ifBlank { r16State.stellarExperiments.first().id },
+                        options = remember(r16State.stellarExperiments) {
+                            r16State.stellarExperiments.map { ex ->
+                                DropdownOption(
+                                    value = ex.id,
+                                    label = ex.title,
+                                    subtitle = "${ex.program} · ${ex.question}",
+                                )
+                            }
+                        },
+                        onSelect = { selectedExpId = it },
+                        anchorTestTag = "stellar_experiment_dropdown",
+                        leadingIcon = Icons.Outlined.Science,
+                        compact = true,
+                    )
+
+                    OutlinedTextField(
+                        value = obsText,
+                        onValueChange = { obsText = it },
+                        label = { Text("Log Independent Observation for Selected Experiment") },
+                        modifier = Modifier.fillMaxWidth().testTag("stellar_observation_input"),
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            val targetExp = selectedExpId.ifBlank { r16State.stellarExperiments.first().id }
+                            if (obsText.isNotBlank()) {
+                                r16Store.addStellarObservation(targetExp, obsText, "resident")
+                                obsText = ""
+                                onShowMessage("Independent observation logged.")
+                            }
+                        },
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("add_stellar_observation_btn"),
+                    ) { Text("Add Independent Observation") }
+
+                    val expObs = r16State.stellarObservations.filter {
+                        it.experimentId == selectedExpId.ifBlank { r16State.stellarExperiments.first().id }
+                    }
+                    expObs.take(4).forEach { ob ->
+                        Text("• [${ob.sourceLabel}] ${ob.observationText}", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+
+                OutlinedTextField(value = findingStatement, onValueChange = { findingStatement = it }, label = { Text("Record Finding / Claim") }, modifier = Modifier.fillMaxWidth())
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(
+                        checked = findingReviewedPublic,
+                        onCheckedChange = { findingReviewedPublic = it },
+                        modifier = Modifier.testTag("finding_reviewed_public_checkbox"),
+                    )
+                    Text("Reviewed for public export (deliberate opt-in)", style = MaterialTheme.typography.bodySmall)
+                }
+                Button(
+                    onClick = {
+                        if (findingStatement.isNotBlank()) {
+                            r16Store.addStellarFinding(
+                                systemId = stellarSystemId,
+                                statement = findingStatement,
+                                verificationNote = "Initial chart prediction",
+                                experimentId = selectedExpId.takeIf { it.isNotBlank() },
+                                reviewedPublic = findingReviewedPublic,
+                            )
+                            findingStatement = ""
+                            findingReviewedPublic = false
+                        }
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("add_stellar_finding_btn"),
+                ) { Text("Add Predicted Finding") }
+
+                r16State.stellarFindings.take(6).forEach { f ->
+                    val pubBadge = if (f.reviewedPublic) " · PUBLIC-REVIEWED" else ""
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("• [${f.evidenceState.label}] ${f.statement}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                        Text("• [${f.evidenceState.label}$pubBadge] ${f.statement}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                         FilterChip(selected = false, onClick = { r16Store.advanceStellarFindingState(f.id) }, label = { Text("Advance") })
                     }
                 }
@@ -975,5 +1292,19 @@ fun CultivationAndStellarContent(
                 }
             }
         }
+    }
+
+    activeCultivationSession?.let { session ->
+        PlaySessionDialog(
+            experiment = session,
+            onDismiss = { activeCultivationSession = null },
+            onComplete = { choices ->
+                val done = r16Store.completePlayableExperiment(session.id, choices)
+                activeCultivationSession = null
+                if (done != null) {
+                    onShowMessage("Practice session ${done.status}: ${done.outcomeSummary}")
+                }
+            },
+        )
     }
 }

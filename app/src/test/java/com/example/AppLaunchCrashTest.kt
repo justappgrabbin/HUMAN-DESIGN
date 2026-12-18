@@ -250,11 +250,57 @@ class AppLaunchCrashTest {
         }
 
         selectDropdownOption("science_mode_dropdown", "science_tab_matter_lab")
-        composeRule.onNodeWithTag("matter_search_button").performClick()
+        selectDropdownOption("matter_sheet_size_dropdown", "matter_size_48")
+        selectDropdownOption("matter_regime_dropdown", "matter_regime_two_state")
+        composeRule.onNodeWithTag("matter_search_button").performScrollTo().performClick()
         composeRule.waitForIdle()
 
         selectDropdownOption("science_mode_dropdown", "science_tab_automind_search")
         composeRule.onNodeWithTag("automind_bm25_button").performClick()
+        composeRule.waitForIdle()
+
+        selectDropdownOption("science_mode_dropdown", "science_tab_daily_assistance")
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithTag("daily_note_input").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("daily_note_input").performScrollTo().performTextReplacement("Clear sacral response before sprint")
+        composeRule.onNodeWithTag("save_daily_checkin_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("assemble_assistance_button").performScrollTo().performClick()
+        composeRule.mainClock.advanceTimeBy(4_500)
+        composeRule.waitForIdle()
+
+        selectDropdownOption("science_mode_dropdown", "science_tab_playable")
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithTag("play_new_title_input").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("play_new_title_input").performScrollTo().performTextReplacement("Evening walk vs coffee")
+        composeRule.onNodeWithTag("play_opt_a_input").performScrollTo().performTextReplacement("Evening walk")
+        composeRule.onNodeWithTag("play_opt_b_input").performScrollTo().performTextReplacement("Late coffee")
+        composeRule.onNodeWithTag("seal_playable_button").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithTag("play_choose_a").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("play_choose_a").performClick()
+        composeRule.onNodeWithTag("play_choose_a").performClick()
+        composeRule.onNodeWithTag("play_choose_a").performClick()
+        composeRule.onNodeWithTag("play_complete_btn").performClick()
+        composeRule.waitForIdle()
+
+        selectDropdownOption("science_mode_dropdown", "science_tab_knowledge")
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithTag("library_note_title_input").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("library_note_title_input").performScrollTo().performTextReplacement("Test Field Guide")
+        composeRule.onNodeWithTag("library_note_body_input").performScrollTo().performTextReplacement("Calm verification tests one hypothesis at a time without guesswork.")
+        composeRule.onNodeWithTag("library_ingest_text_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("library_search_input").performScrollTo().performTextReplacement("one hypothesis")
+        composeRule.onNodeWithTag("library_search_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        selectDropdownOption("science_mode_dropdown", "science_tab_sage_coach")
+        selectDropdownOption("sage_workflow_dropdown", "coach_wf_startup")
+        composeRule.onNodeWithTag("coach_ans1_input").performScrollTo().performTextReplacement("Manual concierge pilot this week")
+        composeRule.onNodeWithTag("save_coach_session_btn").performScrollTo().performClick()
         composeRule.waitForIdle()
 
         selectDropdownOption("science_mode_dropdown", "science_tab_neuroweaver")
@@ -274,6 +320,17 @@ class AppLaunchCrashTest {
 
         selectDropdownOption("science_mode_dropdown", "science_tab_decision_cabinet")
         selectDropdownOption("science_mode_dropdown", "science_tab_cultivation_stellar")
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithTag("stellar_exp_title_input").fetchSemanticsNodes().isNotEmpty()
+        }
+        selectDropdownOption("science_mode_dropdown", "science_tab_apps")
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithTag("add_extension_button").fetchSemanticsNodes().isNotEmpty()
+        }
+        selectDropdownOption("science_mode_dropdown", "science_tab_settings")
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithTag("save_assessment_settings_btn").fetchSemanticsNodes().isNotEmpty()
+        }
         selectDropdownOption("science_mode_dropdown", "science_tab_trackers_pdf")
         selectDropdownOption("science_mode_dropdown", "science_tab_lab")
 

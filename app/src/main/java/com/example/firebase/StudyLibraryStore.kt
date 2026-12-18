@@ -162,14 +162,17 @@ class StudyLibraryStore(context: Context) {
                 addedAtMs = System.currentTimeMillis(),
             )
         } else {
-            val text = rawBytes.decodeToString().take(48_000)
+            val cleaned = com.example.engine.R16WorkflowsEngine.cleanUploadedText(
+                filename = displayName,
+                rawText = rawBytes.decodeToString(),
+            ).take(48_000)
             StudyReferenceDoc(
                 id = id,
                 title = displayName.take(120),
                 mimeType = "text/plain",
                 storedFileName = null,
-                textContent = text,
-                byteSize = text.toByteArray().size.toLong(),
+                textContent = cleaned,
+                byteSize = cleaned.toByteArray().size.toLong(),
                 enabled = true,
                 addedAtMs = System.currentTimeMillis(),
             )

@@ -529,6 +529,10 @@ private fun HumanDesignWorkspace(
                         onShareVaultToCircle = mainViewModel::shareMyLifeEntryToCircle,
                         onToggleDigitalTwin = mainViewModel::toggleDigitalTwin,
                         onDispatchSwarmProposal = mainViewModel::dispatchSwarmProposal,
+                        onImportStudyUri = aiViewModel::importStudyDocument,
+                        onAddStudyNote = aiViewModel::addStudyNote,
+                        onToggleStudyDoc = aiViewModel::toggleStudyDoc,
+                        onDeleteStudyDoc = aiViewModel::deleteStudyDoc,
                     )
 
                     TopDestination.AI_CONSULTANT -> AiConsultantScreen(

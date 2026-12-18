@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -62,14 +63,14 @@ enum class ScienceLabMode(
         testTag = "science_tab_trackers_pdf",
     ),
     MATTER_LAB(
-        label = "Programmable Matter 24×24",
-        subtitle = "576-particle Langevin 13-well lattice & HPO regime search",
+        label = "Programmable Matter 24×24 & 48×48",
+        subtitle = "Hanakata 576/2304-particle 13-well lattice, lam=0 & HPO search",
         category = "AutoMind 1.6 Engines",
         testTag = "science_tab_matter_lab",
     ),
     AUTOMIND_SEARCH(
         label = "BM25 Papers & 6D Search",
-        subtitle = "338 papers, 150 techniques, Study docs & 6D A/B tree",
+        subtitle = "338 papers, 150 techniques, Study docs & Sealable 6D A/B tree",
         category = "AutoMind 1.6 Engines",
         testTag = "science_tab_automind_search",
     ),
@@ -81,9 +82,33 @@ enum class ScienceLabMode(
     ),
     CULTIVATION_STELLAR(
         label = "MyLife 6-Layer & Stellar",
-        subtitle = "6-Layer OS cultivation & 7-System Stellar provenance",
+        subtitle = "Opt-in 6-Layer autonomous cycle & Stellar Experiments/Provenance",
         category = "AutoMind 1.6 Engines",
         testTag = "science_tab_cultivation_stellar",
+    ),
+    DAILY_ASSISTANCE(
+        label = "Daily Check-In & Assistance",
+        subtitle = "Date-keyed resonance/mood check-in, endeavors & evidence brief",
+        category = "Personal Vault & Agentic",
+        testTag = "science_tab_daily_assistance",
+    ),
+    PLAYABLE_EXPERIMENTS(
+        label = "Playable A/B Experiences",
+        subtitle = "Sealed 3/5-round hypothesis sessions & contradiction tracking",
+        category = "AutoMind 1.6 Engines",
+        testTag = "science_tab_playable",
+    ),
+    KNOWLEDGE_LIBRARY(
+        label = "Knowledge Library & Quotes",
+        subtitle = "Multi-format upload, extractive summary & verbatim quote retrieval",
+        category = "AutoMind 1.6 Engines",
+        testTag = "science_tab_knowledge",
+    ),
+    SAGE_WORKFLOWS(
+        label = "Sage Coach Workflows",
+        subtitle = "Optional career, startup, crisis & contemplative reflection flows",
+        category = "Cognitive & Probability Labs",
+        testTag = "science_tab_sage_coach",
     ),
     NEUROWEAVER_LAB(
         label = "NeuroWeaver Metacognition",
@@ -96,6 +121,18 @@ enum class ScienceLabMode(
         subtitle = "Mystery, Fifty & Misc puzzles with live convergence plots",
         category = "Cognitive & Probability Labs",
         testTag = "science_tab_beer_prob",
+    ),
+    APPS_EXTENSIONS(
+        label = "Apps, Games & Activities",
+        subtitle = "Custom https:// web tools, native activities & built-in Stellar Lab",
+        category = "Extensions & Settings",
+        testTag = "science_tab_apps",
+    ),
+    SETTINGS_ASSESSMENT(
+        label = "Settings, Alerts & Resources",
+        subtitle = "Daily local-time timed assessment & 7 r1.6 dev resources",
+        category = "Extensions & Settings",
+        testTag = "science_tab_settings",
     ),
 }
 
@@ -117,6 +154,10 @@ fun ScienceLabScreen(
     onShareVaultToCircle: (MyLifeVaultEntry) -> Unit = {},
     onToggleDigitalTwin: (Boolean, String, ZodiacFrame) -> Unit = { _, _, _ -> },
     onDispatchSwarmProposal: (String, String, Boolean) -> Unit = { _, _, _ -> },
+    onImportStudyUri: (Uri) -> Unit = {},
+    onAddStudyNote: (String, String) -> Unit = { _, _ -> },
+    onToggleStudyDoc: (String, Boolean) -> Unit = { _, _ -> },
+    onDeleteStudyDoc: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var modeName by rememberSaveable { mutableStateOf(ScienceLabMode.EMPIRICAL_LAB.name) }
@@ -258,6 +299,68 @@ fun ScienceLabScreen(
                     }
                 }
 
+                ScienceLabMode.PLAYABLE_EXPERIMENTS,
+                ScienceLabMode.KNOWLEDGE_LIBRARY,
+                ScienceLabMode.SAGE_WORKFLOWS,
+                ScienceLabMode.APPS_EXTENSIONS,
+                ScienceLabMode.SETTINGS_ASSESSMENT -> {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                        LazyColumn(
+                            modifier = Modifier
+                                .widthIn(max = 820.dp)
+                                .fillMaxSize(),
+                            contentPadding = PaddingValues(start = 16.dp, top = 14.dp, end = 16.dp, bottom = 88.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            item {
+                                when (mode) {
+                                    ScienceLabMode.PLAYABLE_EXPERIMENTS -> PlayableExperiencesSection(
+                                        chartId = chartId,
+                                        r16State = state.r16State,
+                                        r16Store = r16Store,
+                                        onShowMessage = onShowMessage,
+                                    )
+                                    ScienceLabMode.KNOWLEDGE_LIBRARY -> KnowledgeLibrarySection(
+                                        studyDocs = state.studyDocs,
+                                        onImportStudyUri = onImportStudyUri,
+                                        onAddStudyNote = onAddStudyNote,
+                                        onToggleStudyDoc = onToggleStudyDoc,
+                                        onDeleteStudyDoc = onDeleteStudyDoc,
+                                        onShowMessage = onShowMessage,
+                                    )
+                                    ScienceLabMode.SAGE_WORKFLOWS -> SageCoachWorkflowsSection(
+                                        chartId = chartId,
+                                        r16State = state.r16State,
+                                        r16Store = r16Store,
+                                        onShowMessage = onShowMessage,
+                                    )
+                                    ScienceLabMode.APPS_EXTENSIONS -> ResidentExtensionsSection(
+                                        r16State = state.r16State,
+                                        r16Store = r16Store,
+                                        onOpenBuiltInStellarLab = { modeName = ScienceLabMode.CULTIVATION_STELLAR.name },
+                                        onShowMessage = onShowMessage,
+                                    )
+                                    ScienceLabMode.SETTINGS_ASSESSMENT -> TimedAssessmentSettingsSection(
+                                        r16State = state.r16State,
+                                        r16Store = r16Store,
+                                        onShowMessage = onShowMessage,
+                                    )
+                                    ScienceLabMode.EMPIRICAL_LAB,
+                                    ScienceLabMode.MY_LIFE_VAULT,
+                                    ScienceLabMode.NEUROWEAVER_LAB,
+                                    ScienceLabMode.BEER_PROBABILITY,
+                                    ScienceLabMode.TRACKERS_PDF,
+                                    ScienceLabMode.MATTER_LAB,
+                                    ScienceLabMode.AUTOMIND_SEARCH,
+                                    ScienceLabMode.DECISION_CABINET,
+                                    ScienceLabMode.CULTIVATION_STELLAR,
+                                    ScienceLabMode.DAILY_ASSISTANCE -> Unit
+                                }
+                            }
+                        }
+                    }
+                }
+
                 else -> {
                     if (chart == null) {
                         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -269,7 +372,7 @@ fun ScienceLabScreen(
                                 modifier = Modifier
                                     .widthIn(max = 820.dp)
                                     .fillMaxSize(),
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                                contentPadding = PaddingValues(start = 16.dp, top = 14.dp, end = 16.dp, bottom = 88.dp),
                                 verticalArrangement = Arrangement.spacedBy(14.dp),
                             ) {
                                 item {
@@ -287,6 +390,9 @@ fun ScienceLabScreen(
                                         ScienceLabMode.AUTOMIND_SEARCH -> AutoMindBm25AndSearchContent(
                                             chart = chart,
                                             studyDocs = state.studyDocs,
+                                            chartId = chartId,
+                                            r16Store = r16Store,
+                                            onShowMessage = onShowMessage,
                                         )
                                         ScienceLabMode.DECISION_CABINET -> DecisionCabinetContent(
                                             chart = chart,
@@ -298,11 +404,26 @@ fun ScienceLabScreen(
                                             chart = chart,
                                             r16State = state.r16State,
                                             r16Store = r16Store,
+                                            chartId = chartId,
+                                            onShowMessage = onShowMessage,
+                                        )
+                                        ScienceLabMode.DAILY_ASSISTANCE -> DailyCheckInAndAssistanceSection(
+                                            chart = chart,
+                                            chartId = chartId,
+                                            r16State = state.r16State,
+                                            r16Store = r16Store,
+                                            studyDocs = state.studyDocs,
+                                            onShowMessage = onShowMessage,
                                         )
                                         ScienceLabMode.EMPIRICAL_LAB,
                                         ScienceLabMode.MY_LIFE_VAULT,
                                         ScienceLabMode.NEUROWEAVER_LAB,
-                                        ScienceLabMode.BEER_PROBABILITY -> Unit
+                                        ScienceLabMode.BEER_PROBABILITY,
+                                        ScienceLabMode.PLAYABLE_EXPERIMENTS,
+                                        ScienceLabMode.KNOWLEDGE_LIBRARY,
+                                        ScienceLabMode.SAGE_WORKFLOWS,
+                                        ScienceLabMode.APPS_EXTENSIONS,
+                                        ScienceLabMode.SETTINGS_ASSESSMENT -> Unit
                                     }
                                 }
                             }
