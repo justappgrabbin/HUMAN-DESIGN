@@ -1,9 +1,10 @@
 <resources>
     <string name="app_name">Human Design</string>
-    <string name="nav_bodygraph">BodyGraph</string>
-    <string name="nav_resonance">Resonance</string>
-    <string name="nav_science">Science</string>
-    <string name="nav_ai_consultant">Consultant</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_bodygraph">Chart</string>
+    <string name="nav_resonance">Network</string>
+    <string name="nav_science">Lab</string>
+    <string name="nav_ai_consultant">Sage</string>
     <string name="auth_eyebrow">HUMAN DESIGN ATLAS &amp; EXPERIMENT</string>
     <string name="auth_title">Rave BodyGraph &amp; Living Synthesis</string>
     <string name="auth_subtitle">Deterministic -88° solar arc charts, exact Rave geometry, deep interpretation maps, and testable self-experiments.</string>

@@ -121,6 +121,7 @@ fun ResonanceNetworkScreen(
     onSelectChart: (String) -> Unit,
     onShowMessage: (String) -> Unit,
     socialRepo: FirestoreSocialAndPodsRepository? = null,
+    opportunityAndSocialStore: OpportunityAndSocialStore? = null,
     onSaveResidentIdentity: (
         displayName: String,
         locationCity: String,
@@ -150,7 +151,8 @@ fun ResonanceNetworkScreen(
     }
 
     val context = LocalContext.current
-    val oppSocialStore = remember(context) { OpportunityAndSocialStore(context) }
+    val defaultSocialStore = remember(context) { OpportunityAndSocialStore(context) }
+    val oppSocialStore = opportunityAndSocialStore ?: defaultSocialStore
     val chart = state.activeFrameChart ?: state.calculatedChart
     val savedCharts = (state.chartsState as? UiState.Success)?.data.orEmpty()
 
