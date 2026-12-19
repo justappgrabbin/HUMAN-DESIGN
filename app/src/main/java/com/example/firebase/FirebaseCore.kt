@@ -158,6 +158,20 @@ fun FirebaseAuth.authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
 
 object GoogleAuthHelper {
 
+    /**
+     * google-services.json generates this resource in configured builds. Resolving it
+     * by name keeps unconfigured debug builds compilable without fake credentials.
+     */
+    private fun webClientId(context: Context): String {
+        val resourceId = context.resources.getIdentifier("default_web_client_id", "string", context.packageName)
+        if (resourceId == 0) {
+            throw IllegalStateException("Google sign-in is not configured. Add this app's google-services.json and try again.")
+        }
+        return context.getString(resourceId).ifBlank {
+            throw IllegalStateException("Google sign-in has no web client ID. Check this app's google-services.json.")
+        }
+    }
+
     private tailrec fun Context?.findActivity(): Activity? = when (this) {
         is Activity -> this
         is ContextWrapper -> baseContext.findActivity()
@@ -170,7 +184,7 @@ object GoogleAuthHelper {
 
         val activity = context.findActivity()
             ?: error("Unable to locate foreground Activity for silent sign-in.")
-        val webClientId = context.getString(R.string.default_web_client_id)
+        val webClientId = webClientId(context)
         val credentialManager = CredentialManager.create(context)
         val googleIdOption = GetGoogleIdOption.Builder()
             .setFilterByAuthorizedAccounts(true)
@@ -197,7 +211,7 @@ object GoogleAuthHelper {
     suspend fun onGoogleSignInClicked(context: Context): Result<FirebaseUser> = runCatching {
         val activity = context.findActivity()
             ?: error("Unable to locate foreground Activity for Google Sign-In.")
-        val webClientId = context.getString(R.string.default_web_client_id)
+        val webClientId = webClientId(context)
         val credentialManager = CredentialManager.create(context)
         val signInOption = GetSignInWithGoogleOption.Builder(webClientId).build()
         val request = GetCredentialRequest.Builder()

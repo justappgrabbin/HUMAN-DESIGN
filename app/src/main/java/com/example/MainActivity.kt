@@ -22,11 +22,13 @@ import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Science
@@ -77,6 +79,7 @@ import com.example.firebase.HumanDesignStore
 import com.example.firebase.LabFrameCategory
 import com.example.firebase.LocalHumanDesignRepository
 import com.example.firebase.LocalSynthesisAiRepository
+import com.example.firebase.OpportunityAndSocialStore
 import com.example.firebase.ResonanceRepository
 import com.example.firebase.StudyLibraryStore
 import com.example.firebase.authStateFlow
@@ -84,6 +87,7 @@ import com.example.ui.screens.AiConsultantScreen
 import com.example.ui.screens.BodyGraphScreen
 import com.example.ui.screens.ResonanceNetworkScreen
 import com.example.ui.screens.ScienceLabScreen
+import com.example.ui.screens.SocialHomeScreen
 import com.example.ui.theme.AppThemePreset
 import com.example.ui.theme.HumanDesignTheme
 import com.example.ui.viewmodel.AiConsultantViewModel
@@ -105,6 +109,7 @@ private enum class TopDestination(
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector,
 ) {
+    HOME("home", R.string.nav_home, Icons.Filled.Home, Icons.Outlined.Home),
     BODYGRAPH("bodygraph", R.string.nav_bodygraph, Icons.Filled.Hub, Icons.Outlined.Hub),
     RESONANCE("resonance", R.string.nav_resonance, Icons.Filled.Groups, Icons.Outlined.Groups),
     SCIENCE("science", R.string.nav_science, Icons.Filled.Science, Icons.Outlined.Science),
@@ -207,6 +212,8 @@ private fun HumanDesignWorkspace(
         }
     }
     val aiRepository: AiRepository = remember(context) { LocalSynthesisAiRepository(context.applicationContext) }
+    // One shared local store keeps Home and the original Network > Social entry in sync.
+    val opportunityAndSocialStore = remember(context) { OpportunityAndSocialStore(context) }
 
     LaunchedEffect(useCloud, effectiveUserId) {
         if (useCloud && store is FirestoreHumanDesignStore) {
@@ -259,8 +266,8 @@ private fun HumanDesignWorkspace(
         mainViewModel.clearSnackbar()
     }
 
-    var selectedTabName by rememberSaveable { mutableStateOf(TopDestination.BODYGRAPH.name) }
-    val activeTab = TopDestination.entries.firstOrNull { it.name == selectedTabName } ?: TopDestination.BODYGRAPH
+    var selectedTabName by rememberSaveable { mutableStateOf(TopDestination.HOME.name) }
+    val activeTab = TopDestination.entries.firstOrNull { it.name == selectedTabName } ?: TopDestination.HOME
     val isWideLayout = LocalConfiguration.current.screenWidthDp >= 720
     var themeMenuExpanded by remember { mutableStateOf(false) }
     var accountMenuExpanded by remember { mutableStateOf(false) }
@@ -274,15 +281,23 @@ private fun HumanDesignWorkspace(
                 title = {
                     Column {
                         Text(
-                            text = stringResource(R.string.app_name),
+                            text = if (activeTab == TopDestination.HOME) "Circle Home" else stringResource(R.string.app_name),
                             style = MaterialTheme.typography.titleLarge,
                         )
-                        atlasState.activeFrameChart?.let { chart ->
+                        if (activeTab == TopDestination.HOME) {
                             Text(
-                                text = "${chart.zodiacFrame.shortLabel} · ${chart.type.name} · ${chart.authority.name} · ${chart.profile.code}",
+                                text = "Stories, conversations & resonance",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary,
                             )
+                        } else {
+                            atlasState.activeFrameChart?.let { chart ->
+                                Text(
+                                    text = "${chart.zodiacFrame.shortLabel} · ${chart.type.name} · ${chart.authority.name} · ${chart.profile.code}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
                         }
                     }
                 },
@@ -464,6 +479,17 @@ private fun HumanDesignWorkspace(
 
             Box(modifier = Modifier.weight(1f).fillMaxSize()) {
                 when (activeTab) {
+                    TopDestination.HOME -> SocialHomeScreen(
+                        state = atlasState,
+                        store = opportunityAndSocialStore,
+                        socialRepo = socialAndPodsRepo,
+                        onShowMessage = mainViewModel::showMessage,
+                        onBlockResident = mainViewModel::blockResident,
+                        onReportContent = mainViewModel::reportContent,
+                        onMarkNotificationRead = mainViewModel::markNotificationRead,
+                        onOpenChart = { selectedTabName = TopDestination.BODYGRAPH.name },
+                    )
+
                     TopDestination.BODYGRAPH -> BodyGraphScreen(
                         state = atlasState,
                         onSelectChart = mainViewModel::selectChart,
@@ -506,6 +532,7 @@ private fun HumanDesignWorkspace(
                         onSelectChart = mainViewModel::selectChart,
                         onShowMessage = mainViewModel::showMessage,
                         socialRepo = socialAndPodsRepo,
+                        opportunityAndSocialStore = opportunityAndSocialStore,
                         onSaveResidentIdentity = mainViewModel::saveFullResidentIdentity,
                         onBlockResident = mainViewModel::blockResident,
                         onReportContent = mainViewModel::reportContent,

@@ -5,6 +5,7 @@ import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -62,6 +63,22 @@ class AppLaunchCrashTest {
     @OptIn(ExperimentalTestApi::class)
     @Test
     fun launch_and_exercise_all_screens_and_dropdowns() {
+        // Social Home is now the launch destination; exercise all three direct social tabs.
+        composeRule.waitUntil(timeoutMillis = 15_000) {
+            composeRule.onAllNodesWithTag("social_post_input").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("social_sub_channels").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("social_sub_dm").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("social_sub_feed").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("social_post_input").performScrollTo().performTextReplacement("Home shared post")
+        composeRule.onNodeWithTag("social_publish_post_btn").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        // Every original workspace remains reachable from the primary navigation.
+        composeRule.onNodeWithTag("nav_tab_bodygraph").performClick()
         composeRule.waitUntil(timeoutMillis = 15_000) {
             composeRule.onAllNodesWithTag("bg_view_dropdown").fetchSemanticsNodes().isNotEmpty()
         }
@@ -231,11 +248,18 @@ class AppLaunchCrashTest {
         composeRule.waitUntil(timeoutMillis = 5_000) {
             composeRule.onAllNodesWithTag("social_post_input").fetchSemanticsNodes().isNotEmpty()
         }
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithText("Home shared post").fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithTag("social_post_input").performScrollTo().performTextReplacement("Testing live circle update")
         composeRule.onNodeWithTag("social_publish_post_btn").performScrollTo().performClick()
         composeRule.waitForIdle()
-        selectDropdownOption("social_submode_dropdown", "social_sub_channels")
-        selectDropdownOption("social_submode_dropdown", "social_sub_dm")
+        composeRule.onNodeWithTag("social_sub_channels").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("social_sub_dm").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("social_sub_feed").performClick()
+        composeRule.waitForIdle()
 
         selectDropdownOption("resonance_mode_dropdown", "res_tab_synastry")
         selectDropdownOption("resonance_mode_dropdown", "res_tab_penta")
