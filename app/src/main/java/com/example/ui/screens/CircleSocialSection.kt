@@ -37,12 +37,13 @@ import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Flag
-import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -53,6 +54,8 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -249,70 +252,97 @@ fun CircleSocialSection(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        // Social Navigation Header
-        Card(
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            shape = MaterialTheme.shapes.large,
-            modifier = Modifier
-                .fillMaxWidth()
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large),
+        // Familiar social header and direct tabs keep every space one tap away.
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primaryContainer),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Circle Social, Stories & Messaging", style = MaterialTheme.typography.titleLarge)
-                        Text(
-                            text = if (isCloud) "Cloud Firestore Live Network · Signed in as $currentAuthorName" else "Local Circle Mode (sign in for cloud sync)",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                    if (isCloud) {
-                        OutlinedButton(
-                            onClick = { showNotificationsDialog = true },
-                            modifier = Modifier.heightIn(min = 48.dp).testTag("social_notifications_btn"),
-                        ) {
-                            Icon(Icons.Outlined.Notifications, contentDescription = "Notifications", modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(if (unreadCount > 0) "$unreadCount" else "Alerts")
-                        }
+                    Text(
+                        text = initialsOf(currentAuthorName),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+                Column {
+                    Text("Circle", style = MaterialTheme.typography.titleLarge)
+                    Text(
+                        text = if (isCloud) "Live network · $currentAuthorName" else "On this device · $currentAuthorName",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (isCloud) {
+                IconButton(
+                    onClick = { showNotificationsDialog = true },
+                    modifier = Modifier.size(48.dp).testTag("social_notifications_btn"),
+                ) {
+                    BadgedBox(
+                        badge = {
+                            if (unreadCount > 0) Badge { Text("$unreadCount") }
+                        },
+                    ) {
+                        Icon(Icons.Outlined.Notifications, contentDescription = "Notifications")
                     }
                 }
-                GroupedDropdownSelector(
-                    categoryLabel = "Social Space",
-                    selectedValue = subMode,
-                    options = remember {
-                        SocialSubMode.entries.map { m ->
-                            DropdownOption(m, m.label, m.subtitle, testTag = m.testTag)
-                        }
+            }
+        }
+        TabRow(
+            selectedTabIndex = subMode.ordinal,
+            containerColor = MaterialTheme.colorScheme.background,
+            contentColor = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.fillMaxWidth().testTag("social_submode_tabs"),
+        ) {
+            SocialSubMode.entries.forEach { mode ->
+                Tab(
+                    selected = subMode == mode,
+                    onClick = { subModeName = mode.name },
+                    text = {
+                        Text(
+                            text = when (mode) {
+                                SocialSubMode.FEED_STORIES -> "Feed"
+                                SocialSubMode.PUBLIC_CHANNELS -> "Channels"
+                                SocialSubMode.DIRECT_MESSAGES -> "Messages"
+                            },
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                        )
                     },
-                    onSelect = { subModeName = it.name },
-                    anchorTestTag = "social_submode_dropdown",
-                    leadingIcon = Icons.Outlined.Forum,
-                    compact = true,
+                    modifier = Modifier.heightIn(min = 52.dp).testTag(mode.testTag),
                 )
             }
         }
 
         when (subMode) {
             SocialSubMode.FEED_STORIES -> {
-                // Circular Status Rings Row
+                // Story rail stays edge-to-edge like a social feed instead of another menu card.
                 Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    shape = MaterialTheme.shapes.large,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.background),
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("Circle Stories", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                    Column(modifier = Modifier.padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Stories", style = MaterialTheme.typography.titleSmall)
                         LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                             verticalAlignment = Alignment.CenterVertically,
+                            contentPadding = PaddingValues(horizontal = 2.dp),
                         ) {
                             item {
                                 Column(
@@ -386,18 +416,16 @@ fun CircleSocialSection(
 
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    shape = MaterialTheme.shapes.large,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large),
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("Share Update to Feed", style = MaterialTheme.typography.titleSmall)
+                        Text("Create post", style = MaterialTheme.typography.titleMedium)
                         OutlinedTextField(
                             value = postText,
                             onValueChange = { postText = it },
-                            label = { Text("Share an insight, transit note, or milestone...") },
-                            minLines = 2,
+                            placeholder = { Text("Share an insight, transit note, or milestone…") },
+                            minLines = 3,
                             modifier = Modifier.fillMaxWidth().testTag("social_post_input"),
                         )
                         if (isCloud) {
@@ -440,6 +468,7 @@ fun CircleSocialSection(
                                 Text("Photo")
                             }
                             Button(
+                                enabled = postText.isNotBlank() || !postPhotoUri.isNullOrBlank(),
                                 onClick = {
                                     if (postText.isNotBlank() || !postPhotoUri.isNullOrBlank()) {
                                         val draftText = postText.trim()
@@ -1039,10 +1068,10 @@ private fun SocialPostCard(
 
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        shape = MaterialTheme.shapes.large,
+        shape = MaterialTheme.shapes.medium,
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large)
             .testTag("social_post_card_${post.id}"),
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1095,7 +1124,7 @@ private fun SocialPostCard(
             }
 
             if (post.bodyText.isNotBlank()) {
-                Text(post.bodyText, style = MaterialTheme.typography.bodyMedium)
+                Text(post.bodyText, style = MaterialTheme.typography.bodyLarge)
             }
             post.imageUri?.let { uriStr ->
                 PickedUriThumbnail(uriString = uriStr, onRemove = null)
