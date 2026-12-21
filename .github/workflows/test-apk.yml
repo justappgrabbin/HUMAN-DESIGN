@@ -1,0 +1,42 @@
+name: Human Design 1.1 test APK
+on:
+  push:
+    branches: ['build/human-design-1-1-de36658']
+    paths: ['.github/workflows/test-apk.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: de36658fa4b79cfcdfe2c3c1d1bfa94fab4c403d
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+      - name: Set up the debug build
+        run: |
+          sdkmanager 'platforms;android-36.1' 'build-tools;36.0.0'
+          keytool -genkeypair -keystore debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+      - name: Assemble and verify
+        run: |
+          bash gradlew --no-daemon --no-configuration-cache :app:assembleDebug
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          "$tools/apksigner" verify --verbose "$apk"
+          "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging"
+          grep -F "package: name='com.aistudio.sagehd.kxrnpq' versionCode='2' versionName='1.1'" "$RUNNER_TEMP/badging"
+          cp "$apk" Human-Design-1.1-debug.apk
+          sha256sum Human-Design-1.1-debug.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Human-Design-1.1-debug
+          path: Human-Design-1.1-debug.apk
+          if-no-files-found: error
+          retention-days: 7
