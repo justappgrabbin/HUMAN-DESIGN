@@ -1,0 +1,34 @@
+name: Build APK
+
+# Runs on every push to main, or by hand: Actions > Build APK > Run workflow.
+# The APK is at the bottom of the finished run's page, under Artifacts.
+on:
+  push:
+    branches: [main, add-apk-build-script]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Build the APK
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: bash scripts/build-apk.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          path: dist/*.apk
+          archive: false
+          if-no-files-found: error
