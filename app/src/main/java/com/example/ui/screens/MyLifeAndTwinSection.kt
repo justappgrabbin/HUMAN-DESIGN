@@ -44,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.engine.ZodiacFrame
 import com.example.firebase.MyLifeVaultEntry
+import com.example.ui.components.IndiversePanel
 import com.example.ui.components.TwinAgentCard
 import com.example.ui.components.TwinCharacterCard
 import com.example.ui.components.TwinTraitsPanel
@@ -279,6 +280,7 @@ fun DigitalTwinArchitectureSection(
 
             twin.traits?.let {
                 TwinTraitsPanel(traits = it, initialFrame = twin.activeFrameFocus, triggers = twin.triggers)
+                IndiversePanel(host = it, charts = (state.chartsState as? com.example.firebase.UiState.Success)?.data.orEmpty())
                 TwinTriggersPanel(
                     traits = it,
                     triggers = twin.triggers,

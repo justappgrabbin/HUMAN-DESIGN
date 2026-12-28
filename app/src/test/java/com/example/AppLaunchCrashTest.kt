@@ -290,6 +290,7 @@ class AppLaunchCrashTest {
         composeRule.onNodeWithTag("twin_hexagram_counts").assertDoesNotExist()
         composeRule.onNodeWithTag("twin_character_open").performScrollTo().assertExists()
         composeRule.onNodeWithTag("twin_agent_open").performScrollTo().assertExists()
+        composeRule.onNodeWithTag("indiverse_panel").performScrollTo().assertExists()
         // The agent page is the whole one, kept in the app's own files and not trimmed.
         val agentPage = java.io.File("src/main/assets/agent/index.html")
         assertTrue(agentPage.length() > 25_000_000L)
