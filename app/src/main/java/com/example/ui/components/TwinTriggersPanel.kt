@@ -74,6 +74,14 @@ fun TwinTriggersPanel(
             style = MaterialTheme.typography.bodySmall,
             color = quiet,
         )
+        triggers.day[frame]?.let { (gate, line) ->
+            Text(
+                "Under the day's mesh in ${frame.shortLabel}: ${gate}.${line}",
+                style = MaterialTheme.typography.bodySmall,
+                color = quiet,
+                modifier = Modifier.testTag("twin_day_mesh"),
+            )
+        }
         triggers.situations.take(3).forEach { s ->
             val stands = TwinTriggerEngine.standing(s, traits, System.currentTimeMillis(), frame)
             Column(Modifier.testTag("twin_situation"), verticalArrangement = Arrangement.spacedBy(2.dp)) {

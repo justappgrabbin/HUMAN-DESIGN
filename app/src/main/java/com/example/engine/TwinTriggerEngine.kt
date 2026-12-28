@@ -51,6 +51,8 @@ data class TriggeredHexagram(
     val meshes: Map<ZodiacFrame, Double> = emptyMap(),
     /** The dimensions its vowels carry, as the zodiac frames that hold them. */
     val frames: Set<ZodiacFrame> = emptySet(),
+    /** Per frame: how many of the places its three words meet at have somewhere to connect, 0, a half or 1. */
+    val links: Map<ZodiacFrame, Double> = emptyMap(),
     /** Doubled letters in its words. */
     val stutters: Int = 0,
     val joinedBy: HexagramJoin? = null,
@@ -84,6 +86,8 @@ data class TwinTriggerState(
     val held: Map<TraitKey, Double> = emptyMap(),
     /** How many times each gate was made by the last thing that reached the twin. */
     val counts: Map<Int, Int> = emptyMap(),
+    /** The mesh each frame sits under: the gate and line of the Sun that day. */
+    val day: Map<ZodiacFrame, Pair<Int, Int>> = emptyMap(),
     val atMs: Long = 0L,
 ) {
     fun nudge(frame: ZodiacFrame, gate: Int, line: Int): Double = nudges[TraitKey(frame, gate, line)] ?: 0.0
@@ -96,12 +100,17 @@ data class TwinTriggerState(
 data class TraitKey(val frame: ZodiacFrame, val gate: Int, val line: Int)
 
 /**
- * A spelled word: two lines, bottom first. Beside what it is, it keeps where it sits in each frame, because the
- * difference between the two is what turns a line over once three words have made a hexagram.
+ * A spelled word: two lines, bottom first. [lines] is what the whole reads it as. Each frame also keeps what it
+ * reads it as in its own code, where it sits in that frame, and the bases at its two ends, because the difference
+ * between what it is and where it sits is what turns a line over once three words have made a hexagram, and the ends
+ * are where it connects.
  */
 data class Nucleotide(
     val lines: String,
+    val reads: Map<ZodiacFrame, String>,
     val sits: Map<ZodiacFrame, String>,
+    /** Per frame: the base of the first letter's placement and of the last's. */
+    val ends: Map<ZodiacFrame, Pair<Int, Int>>,
     val frames: Set<ZodiacFrame>,
     val stutters: Int,
 )
@@ -193,11 +202,8 @@ object TwinTriggerEngine {
         return (if (i < 13) chart.personalityActivations else chart.designActivations).first { it.body == body }
     }
 
-    /** What a letter is, as six lines bottom first: its own six bits, the same as the Body reads it in the swarm. */
-    fun identity(letter: Char): String {
-        val n = letter.lowercaseChar().code and 63
-        return (0 until 6).joinToString("") { if (n shr it and 1 == 1) "1" else "0" }
-    }
+    /** What a letter is to Being, as six lines bottom first: its own six bits. */
+    fun identity(letter: Char): String = Bantu.read(BantuCode.BINARY, letter)
 
     /** Words are runs of letters. CLOSEST: A to Z only, and an apostrophe stays inside its word. */
     fun wordsOf(text: String): List<String> =
@@ -217,30 +223,65 @@ object TwinTriggerEngine {
         return "${x and 1}${(x shr 1) and 1}"
     }
 
-    /** What a whole word is, as one nucleotide. */
-    fun nucleotideOf(word: String): String = nucleotideOfLines(word.map(::identity))
+    /** What a whole word is to the whole, as one nucleotide. */
+    fun nucleotideOf(word: String): String = nucleotideOfLines(word.map(Bantu::whole))
 
-    private fun spell(word: String, traits: TwinTraits): Nucleotide = Nucleotide(
-        lines = nucleotideOf(word),
-        sits = ZodiacFrame.entries.associateWith { f ->
-            val chart = traits.frame(f).chart
-            nucleotideOfLines(word.map { bitsOf.getValue(placement(chart, it).gate) })
-        },
-        frames = word.mapNotNull { VOWEL_FRAMES[it] }.flatten().toSet(),
-        stutters = word.zipWithNext().count { (a, b) -> a == b },
-    )
+    private fun spell(word: String, traits: TwinTraits): Nucleotide {
+        val charts = ZodiacFrame.entries.associateWith { traits.frame(it).chart }
+        return Nucleotide(
+            lines = nucleotideOf(word),
+            reads = ZodiacFrame.entries.associateWith { f -> nucleotideOfLines(word.map { Bantu.readIn(f, it) }) },
+            sits = ZodiacFrame.entries.associateWith { f ->
+                nucleotideOfLines(word.map { bitsOf.getValue(placement(charts.getValue(f), it).gate) })
+            },
+            ends = ZodiacFrame.entries.associateWith { f ->
+                placement(charts.getValue(f), word.first()).base to placement(charts.getValue(f), word.last()).base
+            },
+            frames = word.mapNotNull { VOWEL_FRAMES[it] }.flatten().toSet(),
+            stutters = word.zipWithNext().count { (a, b) -> a == b },
+        )
+    }
 
     /** Three nucleotides make a codon, and a codon is a hexagram. */
     private fun codonOf(three: List<Nucleotide>): TriggeredHexagram {
         val what = three.joinToString("") { it.lines }
-        val meshed = ZodiacFrame.entries.associateWith { f -> Mesh.of(what, three.joinToString("") { it.sits.getValue(f) }) }
+        val meshed = ZodiacFrame.entries.associateWith { f ->
+            Mesh.of(three.joinToString("") { it.reads.getValue(f) }, three.joinToString("") { it.sits.getValue(f) })
+        }
         return TriggeredHexagram(
             gate = gateOf.getValue(what),
             changing = meshed.mapValues { it.value.differs },
             meshes = meshed.mapValues { it.value.strength },
             frames = three.flatMap { it.frames }.toSet(),
+            links = ZodiacFrame.entries.associateWith { f ->
+                three.zipWithNext().count { (a, b) -> Bantu.connects(a.ends.getValue(f).second, b.ends.getValue(f).first) } / 2.0
+            },
             stutters = three.sumOf { it.stutters },
         )
+    }
+
+    // ---- the mesh each frame sits under: the day
+
+    /** The gate and line of the Sun now, read in each frame from the twin's own birth anchor. */
+    private fun dayOf(traits: TwinTraits, nowMs: Long, context: Context?): Map<ZodiacFrame, Pair<Int, Int>> {
+        val jd = EphemerisEngine.unixMsToJulianDay(nowMs)
+        return ZodiacFrame.entries.associateWith { f ->
+            val chart = traits.frame(f).chart
+            val sun = BodyGraphAnalyzer.computeThirteenActivationsInFrame(jd, f, chart.birthJdUt, chart.input.nodeMode, context)
+                .first { it.body == PlanetBody.SUN }
+            sun.gate to sun.line
+        }
+    }
+
+    /**
+     * How much a spot of the twin is lit by the day: its gate meshes with the Sun's gate, and its line is the Sun's line
+     * or the one across from it (the same, or three apart on the ring of six). CLOSEST: half as much when nothing meshes,
+     * half as much again for each.
+     */
+    private fun lit(day: Map<ZodiacFrame, Pair<Int, Int>>, frame: ZodiacFrame, gate: Int, line: Int): Double {
+        val (g, l) = day[frame] ?: return 1.0
+        val inLine = if (line == l || abs(line - l) == 3) 1.0 else 0.0
+        return 0.5 + (Mesh.of(bitsOf.getValue(gate), bitsOf.getValue(g)).strength + inLine) / 2
     }
 
     /** Let time pass: nudges fade. */
@@ -265,7 +306,7 @@ object TwinTriggerEngine {
         context: Context? = null,
     ): TwinTriggerState {
         val constants = HdAssetLoader.constants(context)
-        var s = rest(state, nowMs).copy(counts = emptyMap())
+        var s = rest(state, nowMs).copy(counts = emptyMap(), day = dayOf(traits, nowMs, context))
         val here = HashMap<TraitKey, Int>() // how many letters have landed on each spot by this one thing
         for (word in wordsOf(text)) {
             word.forEach { s = shake(s, traits, it, here) }
@@ -285,13 +326,13 @@ object TwinTriggerEngine {
         for (frame in ZodiacFrame.entries) {
             val held = traits.frame(frame)
             val spot = placement(held.chart, letter)
-            val mesh = Mesh.of(identity(letter), bitsOf.getValue(spot.gate))
+            val mesh = Mesh.of(Bantu.readIn(frame, letter), bitsOf.getValue(spot.gate))
             if (!mesh.meshes) continue
             val key = TraitKey(frame, spot.gate, spot.line)
             val trait = held.trait(spot.gate, spot.line)
             if (!trait.now.gate) continue
             val crowd = here.merge(key, 1, Int::plus) ?: 1
-            val by = turnedBy(spot.gate, spot.line, spot.line in mesh.differs) * SHAKE * mesh.strength *
+            val by = turnedBy(spot.gate, spot.line, spot.line in mesh.differs) * SHAKE * mesh.strength * lit(s.day, frame, spot.gate, spot.line) *
                 weight(spot.line, crowd) * (1 + SLOT.getValue(trait.center) / 10.0)
             s = move(s, key, trait.center, by, record = false)
         }
@@ -342,7 +383,8 @@ object TwinTriggerEngine {
         }
         for ((frames, gate, share) in reach) for (frame in frames) {
             // Where the hexagram does not mesh with this frame it moves nothing there.
-            val meshes = hex.meshes[frame] ?: 0.0
+            // Nor where its words have nowhere to connect, up one, down one or the same.
+            val meshes = (hex.meshes[frame] ?: 0.0) * (hex.links[frame] ?: 0.0)
             if (meshes > 0.0) s = touch(s, traits.frame(frame), frame, gate, hex, force * share * meshes)
         }
         return s
@@ -362,7 +404,7 @@ object TwinTriggerEngine {
             val trait = held.trait(gate, line)
             if (!trait.now.gate) continue // what is not activated goes unfelt
             val changes = gate == hex.gate && line in hex.changing[frame].orEmpty()
-            val by = turnedBy(gate, line, changes) * force * weight(line, crowd) * (1 + SLOT.getValue(trait.center) / 10.0)
+            val by = turnedBy(gate, line, changes) * force * lit(s.day, frame, gate, line) * weight(line, crowd) * (1 + SLOT.getValue(trait.center) / 10.0)
             s = move(s, TraitKey(frame, gate, line), trait.center, by, record = true)
         }
         return s
@@ -414,6 +456,7 @@ object TwinTriggerEngine {
         put("nudges", keyed(s.nudges))
         put("held", keyed(s.held))
         put("counts", JSONObject().apply { s.counts.forEach { (g, n) -> put(g.toString(), n) } })
+        put("day", JSONObject().apply { s.day.forEach { (f, gl) -> put(f.id, "${gl.first}.${gl.second}") } })
     }.toString()
 
     fun fromJson(raw: String?): TwinTriggerState = runCatching {
@@ -428,26 +471,37 @@ object TwinTriggerEngine {
             nudges = unkeyed(o.getJSONObject("nudges")),
             held = unkeyed(o.getJSONObject("held")),
             counts = o.getJSONObject("counts").let { c -> c.keys().asSequence().associate { it.toInt() to c.getInt(it) } },
+            day = o.getJSONObject("day").let { d -> d.keys().asSequence().associate { k -> frameOf(k) to d.getString(k).split(".").let { it[0].toInt() to it[1].toInt() } } },
             atMs = o.getLong("at"),
         )
     }.getOrDefault(TwinTriggerState())
 
     private fun nucJson(n: Nucleotide) = JSONObject().put("l", n.lines).put("n", n.stutters)
-        .put("f", JSONArray(n.frames.map { it.id })).put("s", JSONObject().apply { n.sits.forEach { (f, v) -> put(f.id, v) } })
-    private fun nucOf(o: JSONObject) = Nucleotide(
-        lines = o.getString("l"),
-        sits = o.getJSONObject("s").let { m -> m.keys().asSequence().associate { frameOf(it) to m.getString(it) } },
-        frames = o.getJSONArray("f").strings().map(::frameOf).toSet(),
-        stutters = o.getInt("n"),
-    )
+        .put("f", JSONArray(n.frames.map { it.id }))
+        .put("r", JSONObject().apply { n.reads.forEach { (f, v) -> put(f.id, v) } })
+        .put("s", JSONObject().apply { n.sits.forEach { (f, v) -> put(f.id, v) } })
+        .put("e", JSONObject().apply { n.ends.forEach { (f, v) -> put(f.id, "${v.first}.${v.second}") } })
+    private fun nucOf(o: JSONObject): Nucleotide {
+        fun lines(k: String) = o.getJSONObject(k).let { m -> m.keys().asSequence().associate { frameOf(it) to m.getString(it) } }
+        return Nucleotide(
+            lines = o.getString("l"),
+            reads = lines("r"),
+            sits = lines("s"),
+            ends = lines("e").mapValues { (_, v) -> v.split(".").let { it[0].toInt() to it[1].toInt() } },
+            frames = o.getJSONArray("f").strings().map(::frameOf).toSet(),
+            stutters = o.getInt("n"),
+        )
+    }
     private fun hexJson(h: TriggeredHexagram) = JSONObject().put("g", h.gate).put("n", h.stutters)
         .put("c", JSONObject().apply { h.changing.forEach { (f, l) -> put(f.id, JSONArray(l.toList())) } })
         .put("m", JSONObject().apply { h.meshes.forEach { (f, q) -> put(f.id, q) } })
+        .put("k", JSONObject().apply { h.links.forEach { (f, q) -> put(f.id, q) } })
         .put("f", JSONArray(h.frames.map { it.id })).put("j", h.joinedBy?.name ?: "")
     private fun hexOf(o: JSONObject) = TriggeredHexagram(
         gate = o.getInt("g"),
         changing = o.getJSONObject("c").let { m -> m.keys().asSequence().associate { k -> frameOf(k) to m.getJSONArray(k).let { a -> (0 until a.length()).map { a.getInt(it) }.toSet() } } },
         meshes = o.getJSONObject("m").let { m -> m.keys().asSequence().associate { frameOf(it) to m.getDouble(it) } },
+        links = o.getJSONObject("k").let { m -> m.keys().asSequence().associate { frameOf(it) to m.getDouble(it) } },
         frames = o.getJSONArray("f").strings().map(::frameOf).toSet(),
         stutters = o.getInt("n"),
         joinedBy = HexagramJoin.entries.firstOrNull { it.name == o.getString("j") },

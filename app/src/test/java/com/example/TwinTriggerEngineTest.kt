@@ -5,6 +5,10 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.engine.BirthInput
 import com.example.engine.GeneticCodonCatalog
 import com.example.engine.HexagramJoin
+import com.example.engine.Bantu
+import com.example.engine.BantuCode
+import com.example.engine.BodyGraphAnalyzer
+import com.example.engine.EphemerisEngine
 import com.example.engine.Mesh
 import com.example.engine.PlanetBody
 import com.example.engine.TwinTraitEngine
@@ -71,6 +75,46 @@ class TwinTriggerEngineTest {
         // The same letter sits somewhere else in someone else.
         val other = bob.frame(ZodiacFrame.TROPICAL).chart
         assertTrue(('a'..'z').any { TwinTriggerEngine.placement(other, it).gate != TwinTriggerEngine.placement(chart, it).gate })
+    }
+
+    @Test
+    fun eachDimensionReadsALetterInItsOwnCode() {
+        val letters = 'a'..'z'
+        BantuCode.entries.forEach { code -> letters.forEach { c -> Bantu.read(code, c).let { assertTrue(it.length == 6 && it.all { x -> x == '0' || x == '1' }) } } }
+        // Bottom line first. NATO reads the word: A is alfa, a l f a a l, vowels whole.
+        assertEquals("100001", Bantu.read(BantuCode.BINARY, 'a'))
+        assertEquals("100000", Bantu.read(BantuCode.ASCII, 'a'))
+        assertEquals("100110", Bantu.read(BantuCode.NATO, 'a'))
+        assertEquals("000000", Bantu.read(BantuCode.TAI_XUAN_JING, 'a'))
+        assertEquals("101111", Bantu.read(BantuCode.TAI_XUAN_JING, 'z'))
+        // Each dimension is its own frame, and Space is the whole of the four.
+        assertEquals(4, ZodiacFrame.entries.map { Bantu.codeOf(it) }.toSet().size)
+        letters.forEach { c ->
+            val four = listOf(BantuCode.BINARY, BantuCode.ASCII, BantuCode.NATO, BantuCode.TAI_XUAN_JING).map { Bantu.read(it, c) }
+            val whole = Bantu.whole(c)
+            (0 until 6).forEach { l -> val ones = four.count { it[l] == '1' }; if (ones != 2) assertEquals(if (ones > 2) '1' else '0', whole[l]) }
+        }
+        // The dimensions do not all read a letter the same way.
+        assertTrue(letters.any { c -> ZodiacFrame.entries.map { Bantu.readIn(it, c) }.toSet().size > 1 })
+        // One up, one down or the same on the ring of five.
+        assertTrue(Bantu.connects(5, 1) && Bantu.connects(1, 5) && Bantu.connects(3, 3) && Bantu.connects(2, 3))
+        assertTrue(!Bantu.connects(1, 3) && !Bantu.connects(5, 2))
+    }
+
+    @Test
+    fun everyFrameSitsUnderTheMeshOfTheDay() {
+        val s = say("a b c")
+        assertEquals(ZodiacFrame.entries.toSet(), s.day.keys)
+        val jd = EphemerisEngine.unixMsToJulianDay(t0)
+        ZodiacFrame.entries.forEach { f ->
+            val chart = alice.frame(f).chart
+            val sun = BodyGraphAnalyzer.computeThirteenActivationsInFrame(jd, f, chart.birthJdUt, chart.input.nodeMode, ctx)
+                .first { it.body == PlanetBody.SUN }
+            assertEquals(sun.gate to sun.line, s.day.getValue(f))
+        }
+        // A day later the mesh has moved on in at least one frame.
+        val next = TwinTriggerEngine.trigger(s, alice, "a b c", t0 + 3 * 24 * 3_600_000L, ctx)
+        assertNotEquals(s.day, next.day)
     }
 
     @Test
