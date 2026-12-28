@@ -116,13 +116,13 @@ data class Nucleotide(
 )
 
 object TwinTriggerEngine {
-    /** The vowels carry the dimensions. O is Space, the four together. */
+    /** The vowels carry the dimensions. U is Space, the four together. CLOSEST: O is Design, where vowels are in general. */
     private val VOWEL_FRAMES: Map<Char, Set<ZodiacFrame>> = mapOf(
         'i' to setOf(ZodiacFrame.DRACONIC_MEAN),   // Movement
         'a' to setOf(ZodiacFrame.SIDEREAL_FAGAN),  // Evolution
         'e' to setOf(ZodiacFrame.TROPICAL),        // Being
-        'u' to setOf(ZodiacFrame.DRACONIC_TRUE),   // Design
-        'o' to ZodiacFrame.entries.toSet(),        // Space
+        'o' to setOf(ZodiacFrame.DRACONIC_TRUE),   // Design
+        'u' to ZodiacFrame.entries.toSet(),        // Space
     )
 
     /** From the Morphology Trigger Sim: felt or drifting, and what a stutter adds. */
@@ -226,6 +226,12 @@ object TwinTriggerEngine {
     /** What a whole word is to the whole, as one nucleotide. */
     fun nucleotideOf(word: String): String = nucleotideOfLines(word.map(Bantu::whole))
 
+    /** The gate a name makes, from the letters it is spelled with. CLOSEST: folded the way a word is, but kept as six lines. */
+    internal fun gateNamed(name: String): Int {
+        val v = name.lowercase().filter { it in 'a'..'z' }.foldIndexed(0) { i, acc, c -> acc xor turn(asInt(Bantu.whole(c)), i) }
+        return gateOf.getValue((0 until 6).joinToString("") { if (v shr it and 1 == 1) "1" else "0" })
+    }
+
     private fun spell(word: String, traits: TwinTraits): Nucleotide {
         val charts = ZodiacFrame.entries.associateWith { traits.frame(it).chart }
         return Nucleotide(
@@ -318,6 +324,32 @@ object TwinTriggerEngine {
             }
         }
         return s
+    }
+
+    /**
+     * The swarm finished a title of this chart. It is already a hexagram, so nothing waits for three words: its gate lands
+     * at once, or both gates one after the other when it is a channel, and the chain goes on from there.
+     */
+    fun matched(
+        state: TwinTriggerState,
+        traits: TwinTraits,
+        word: SwarmWord,
+        nowMs: Long,
+        context: Context? = null,
+    ): TwinTriggerState {
+        val constants = HdAssetLoader.constants(context)
+        val start = rest(state, nowMs).copy(counts = emptyMap(), day = dayOf(traits, nowMs, context))
+        return word.title.gates.fold(start) { s, gate ->
+            val hexagram = TriggeredHexagram(
+                gate = gate,
+                changing = word.title.line?.let { line -> word.feltIn.associateWith { setOf(line) } }.orEmpty(),
+                meshes = word.feltIn.associateWith { word.strength },
+                frames = word.feltIn,
+                links = word.feltIn.associateWith { 1.0 },
+                stutters = word.title.letters.zipWithNext().count { (a, b) -> a == b },
+            )
+            land(s, traits, hexagram, nowMs, constants)
+        }
     }
 
     /** A letter on its own touches the spot where it sits, and only that. Where it does not mesh with the spot, nothing. */

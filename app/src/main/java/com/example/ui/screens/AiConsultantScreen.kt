@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import com.example.engine.SwarmView
+import com.example.ui.components.NoSwarm
+import kotlinx.coroutines.flow.StateFlow
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -121,6 +124,7 @@ fun AiConsultantScreen(
     onTwinBack: () -> Unit = {},
     onTwinWear: (String, String) -> Unit = { _, _ -> },
     onTwinLookBack: () -> Unit = {},
+    swarmView: StateFlow<SwarmView?> = NoSwarm,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -201,6 +205,7 @@ fun AiConsultantScreen(
                     onTwinBack = onTwinBack,
                     onTwinWear = onTwinWear,
                     onTwinLookBack = onTwinLookBack,
+                    swarmView = swarmView,
                 )
             }
 

@@ -46,7 +46,12 @@ import com.example.engine.ZodiacFrame
 import com.example.firebase.MyLifeVaultEntry
 import com.example.ui.components.TwinAgentCard
 import com.example.ui.components.TwinCharacterCard
+import com.example.engine.SwarmView
+import com.example.ui.components.NoSwarm
+import com.example.ui.components.TwinSwarmPanel
 import com.example.ui.components.TwinTraitsPanel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.StateFlow
 import com.example.ui.components.TwinTriggersPanel
 import com.example.firebase.UiState
 import com.example.ui.viewmodel.AtlasUiState
@@ -236,6 +241,7 @@ fun DigitalTwinArchitectureSection(
     onTwinBack: () -> Unit = {},
     onTwinWear: (lookJson: String, pictureBase64: String) -> Unit = { _, _ -> },
     onTwinLookBack: () -> Unit = {},
+    swarmView: StateFlow<SwarmView?> = NoSwarm,
 ) {
     val twin = state.digitalTwinAgent
     var twinName by rememberSaveable(twin.name) { mutableStateOf(twin.name) }
@@ -291,6 +297,8 @@ fun DigitalTwinArchitectureSection(
                     withId = state.twinWithChartId,
                     onMeet = onTwinMeets,
                 )
+                val swarm by swarmView.collectAsStateWithLifecycle()
+                TwinSwarmPanel(swarm)
                 TwinTriggersPanel(
                     traits = it,
                     triggers = twin.triggers,

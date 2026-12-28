@@ -16,6 +16,8 @@ import com.example.engine.DefaultSynthiaSwarmBridge
 import com.example.engine.DefinedChannel
 import com.example.engine.DigitalTwinAgent
 import com.example.engine.LifeReturnsResult
+import com.example.engine.Named
+import com.example.engine.NamedKind
 import com.example.engine.OntologicalAddress
 import com.example.engine.PlanetaryActivation
 import com.example.engine.ResonanceEngine
@@ -26,6 +28,8 @@ import com.example.engine.SensitivityReport
 import com.example.engine.TransitOverlayResult
 import com.example.engine.TwinCharacter
 import com.example.engine.TwinCharacterStore
+import com.example.engine.SwarmView
+import com.example.engine.TwinSwarm
 import com.example.engine.TwinSwarmProposal
 import com.example.engine.TwinTraitEngine
 import com.example.engine.TwinTraits
@@ -76,6 +80,8 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.LocalDate
@@ -234,6 +240,13 @@ class MainViewModel(
     private var twinMeetJob: Job? = null
     private val twinCharacterStore = TwinCharacterStore(appContext, userId)
     private val twinPast = ArrayDeque<TwinTriggerState>()
+    private var twinSwarm: TwinSwarm? = null
+    private var twinSwarmOf: BirthInput? = null
+    private val twinSwarmTurn = Mutex()
+    private val _swarmView = MutableStateFlow<SwarmView?>(null)
+
+    /** Kept apart from [uiState], so that the swarm moving does not redraw the whole app. */
+    val swarmView: StateFlow<SwarmView?> = _swarmView.asStateFlow()
     private val twinTriggerPrefs by lazy { appContext.getSharedPreferences("twin_triggers", Context.MODE_PRIVATE) }
 
     init {
@@ -397,9 +410,50 @@ class MainViewModel(
         val traits = twin.traits ?: return
         if (text.none { it.isLetter() }) return
         val after = TwinTriggerEngine.trigger(twin.triggers, traits, text, System.currentTimeMillis(), appContext)
-        twinPast.addLast(twin.triggers)
-        if (twinPast.size > TWIN_STEPS_BACK) twinPast.removeFirst()
+        rememberTwinStep(twin.triggers)
         keepTwinTriggers(after)
+    }
+
+    /**
+     * One moment of the swarm round the twin. It moves while the twin is switched on and the app is open. [places] are
+     * the parts of the app by name, and the first is the one the person is in.
+     */
+    suspend fun twinSwarmMoves(places: List<String>) = twinSwarmTurn.withLock {
+        val state = _uiState.value
+        val input = twinTraitsInput
+        val traits = state.digitalTwinAgent.traits?.takeIf { state.digitalTwinAgent.enabled && input != null } ?: run {
+            _swarmView.value = null
+            return@withLock
+        }
+        val others = (state.chartsState as? UiState.Success)?.data.orEmpty().filter { it.toBirthInput() != input }
+        val near = places.mapIndexed { i, name -> Named(name, NamedKind.PLACE, i == 0) } +
+            others.map { Named(it.name, NamedKind.PERSON, it.id == state.twinWithChartId) } +
+            state.myPods.map { Named(it.name, NamedKind.THING, false) }
+        val now = System.currentTimeMillis()
+        val key = "swarm/${twinTriggerKey(input!!)}"
+        val (after, view) = withContext(Dispatchers.Default) {
+            val swarm = twinSwarm?.takeIf { twinSwarmOf == input } ?: TwinSwarm(appContext, input.hashCode()).also {
+                it.remember(twinTriggerPrefs.getString(key, null))
+                twinSwarm = it
+                twinSwarmOf = input
+            }
+            swarm.surround(traits, near)
+            val words = swarm.move(now)
+            if (words.isNotEmpty()) twinTriggerPrefs.edit().putString(key, swarm.toJson()).apply()
+            words.fold(state.digitalTwinAgent.triggers) { s, w -> TwinTriggerEngine.matched(s, traits, w, now, appContext) } to swarm.view()
+        }
+        _swarmView.value = view
+        val before = _uiState.value.digitalTwinAgent.triggers
+        // If something was said to it in the meantime that stands, and the next word lands on top of it.
+        if (after !== state.digitalTwinAgent.triggers && before === state.digitalTwinAgent.triggers && input == twinTraitsInput) {
+            rememberTwinStep(before)
+            keepTwinTriggers(after)
+        }
+    }
+
+    private fun rememberTwinStep(before: TwinTriggerState) {
+        twinPast.addLast(before)
+        if (twinPast.size > TWIN_STEPS_BACK) twinPast.removeFirst()
     }
 
     /** The character made in the station goes on the twin. */
@@ -1437,8 +1491,8 @@ class MainViewModel(
     companion object {
         private const val SAMPLE_CHART_NAME = "Default Sample Chart"
 
-        /** How many things said to the twin can be taken back, one at a time. */
-        private const val TWIN_STEPS_BACK = 20
+        /** How many things that reached the twin, said to it or spelled by its swarm, can be taken back one at a time. */
+        private const val TWIN_STEPS_BACK = 60
 
         /** The Moon, the fastest body, crosses a line in a little under two hours. */
         private const val TWIN_SKY_REFRESH_MS = 30L * 60L * 1000L

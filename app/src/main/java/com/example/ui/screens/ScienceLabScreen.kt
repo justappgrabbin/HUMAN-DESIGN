@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import com.example.engine.SwarmView
+import com.example.ui.components.NoSwarm
+import kotlinx.coroutines.flow.StateFlow
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
@@ -159,6 +162,7 @@ fun ScienceLabScreen(
     onTwinBack: () -> Unit = {},
     onTwinWear: (String, String) -> Unit = { _, _ -> },
     onTwinLookBack: () -> Unit = {},
+    swarmView: StateFlow<SwarmView?> = NoSwarm,
     onImportStudyUri: (Uri) -> Unit = {},
     onAddStudyNote: (String, String) -> Unit = { _, _ -> },
     onToggleStudyDoc: (String, Boolean) -> Unit = { _, _ -> },
@@ -261,6 +265,7 @@ fun ScienceLabScreen(
                                 onTwinBack = onTwinBack,
                                 onTwinWear = onTwinWear,
                                 onTwinLookBack = onTwinLookBack,
+                                swarmView = swarmView,
                             )
                         }
                     }

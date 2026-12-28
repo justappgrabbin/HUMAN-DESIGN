@@ -67,7 +67,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.firebase.AiRepository
 import com.example.firebase.AuthGateScreen
@@ -95,6 +98,7 @@ import com.example.ui.viewmodel.MainViewModel
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.auth
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
@@ -102,6 +106,9 @@ internal object TestAuthBridge {
     @Volatile
     var overrideUidForUnitTests: String? = null
 }
+
+/** How often the twin's swarm takes a step. */
+private const val TWIN_SWARM_MOMENT_MS = 2_000L
 
 private enum class TopDestination(
     val route: String,
@@ -268,6 +275,19 @@ private fun HumanDesignWorkspace(
 
     var selectedTabName by rememberSaveable { mutableStateOf(TopDestination.HOME.name) }
     val activeTab = TopDestination.entries.firstOrNull { it.name == selectedTabName } ?: TopDestination.HOME
+    // The twin's swarm moves with the person: the part of the app they are in is the place it is at.
+    val twinPlaces = listOf(activeTab) + (TopDestination.entries - activeTab)
+    val twinPlaceNames = twinPlaces.map { stringResource(it.labelRes) }
+    val twinIsOn = atlasState.digitalTwinAgent.enabled && atlasState.digitalTwinAgent.traits != null
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(twinIsOn, twinPlaceNames, lifecycleOwner) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            do {
+                mainViewModel.twinSwarmMoves(twinPlaceNames)
+                delay(TWIN_SWARM_MOMENT_MS)
+            } while (twinIsOn)
+        }
+    }
     val isWideLayout = LocalConfiguration.current.screenWidthDp >= 720
     var themeMenuExpanded by remember { mutableStateOf(false) }
     var accountMenuExpanded by remember { mutableStateOf(false) }
@@ -561,6 +581,7 @@ private fun HumanDesignWorkspace(
                         onTwinBack = mainViewModel::twinGoesBack,
                         onTwinWear = mainViewModel::twinWears,
                         onTwinLookBack = mainViewModel::twinLookGoesBack,
+                        swarmView = mainViewModel.swarmView,
                         onImportStudyUri = aiViewModel::importStudyDocument,
                         onAddStudyNote = aiViewModel::addStudyNote,
                         onToggleStudyDoc = aiViewModel::toggleStudyDoc,
@@ -601,6 +622,7 @@ private fun HumanDesignWorkspace(
                         onTwinBack = mainViewModel::twinGoesBack,
                         onTwinWear = mainViewModel::twinWears,
                         onTwinLookBack = mainViewModel::twinLookGoesBack,
+                        swarmView = mainViewModel.swarmView,
                     )
                 }
             }

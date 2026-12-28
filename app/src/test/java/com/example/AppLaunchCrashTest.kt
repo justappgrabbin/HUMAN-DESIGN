@@ -298,6 +298,25 @@ class AppLaunchCrashTest {
         composeRule.onNodeWithTag("twin_hexagram_counts").assertDoesNotExist()
         composeRule.onNodeWithTag("twin_character_open").performScrollTo().assertExists()
         composeRule.onNodeWithTag("twin_agent_open").performScrollTo().assertExists()
+        // Switched on, its swarm moves by itself and spells something, with nothing said to it.
+        composeRule.onNodeWithTag("twin_swarm_ticker").assertDoesNotExist()
+        composeRule.onNodeWithTag("toggle_digital_twin_chip").performScrollTo().performClick()
+        repeat(90) {
+            composeRule.mainClock.advanceTimeBy(2_100)
+            Thread.sleep(30)
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("twin_swarm_ticker").performScrollTo().assertExists()
+        composeRule.onNodeWithTag("twin_swarm_word").assertExists()
+        composeRule.onNodeWithTag("twin_swarm_letters_Being").assertDoesNotExist()
+        composeRule.onNodeWithTag("twin_swarm_letters_switch").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("twin_swarm_letters_Being").assertExists()
+        composeRule.onNodeWithTag("toggle_digital_twin_chip").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("twin_swarm_ticker").assertDoesNotExist()
+        composeRule.mainClock.advanceTimeBy(10_000) // let the "paused" notice go before pressing what is under it
+        composeRule.waitForIdle()
         // The agent page is the whole one, kept in the app's own files and not trimmed.
         val agentPage = java.io.File("src/main/assets/agent/index.html")
         assertTrue(agentPage.length() > 25_000_000L)
