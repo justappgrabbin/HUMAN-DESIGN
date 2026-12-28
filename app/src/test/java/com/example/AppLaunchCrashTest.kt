@@ -11,6 +11,9 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.performTouchInput
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -278,6 +281,11 @@ class AppLaunchCrashTest {
         }
         composeRule.onNodeWithTag("twin_frame_siderealFagan").performScrollTo().performClick()
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("twin_center_line").performScrollTo().assertExists()
+        assertTrue(composeRule.onAllNodesWithTag("twin_below_line").fetchSemanticsNodes().size == 26)
+        composeRule.onNodeWithTag("twin_trait_wheel").performScrollTo().performTouchInput { click(Offset(width * 0.98f, height * 0.5f)) }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("twin_gate_detail").assertExists()
         // Letters reach the twin, land as situations, and can be taken back.
         composeRule.onNodeWithTag("twin_say_input").performScrollTo()
             .performTextReplacement(twinWords("11", "11", "11", "11", "11", "11", "00", "00", "00") + " and I am proud of the revolution")

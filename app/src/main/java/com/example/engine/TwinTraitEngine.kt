@@ -26,7 +26,23 @@ data class TwinTrait(
     /** The agent's own planets on this exact line, with their color, tone and base. */
     val conscious: List<PlanetaryActivation>,
     val unconscious: List<PlanetaryActivation>,
+    /** Planets of the sky, or of whoever it is with, that are on this line now. */
+    val visitors: List<PlanetaryActivation> = emptyList(),
 ) {
+    /** What is under the line, for each of the agent's own planets on it: conscious first. */
+    val below: List<BelowLine> get() = conscious.map { BelowLine(it, true) } + unconscious.map { BelowLine(it, false) }
+
+    /** How far down a visitor on this line goes on being the same: 0 the line only, 1 color too, 2 color and tone. */
+    val sharedDepth: Int
+        get() = visitors.maxOfOrNull { v ->
+            (conscious + unconscious).maxOfOrNull { o ->
+                when { o.color != v.color -> 0; o.tone != v.tone -> 1; else -> 2 }
+            } ?: 0
+        } ?: 0
+
+    /** At the base there is only yes or no, so it is kept apart and never graded. */
+    val sharesBase: Boolean get() = visitors.any { v -> (conscious + unconscious).any { it.base == v.base } }
+
     val gateLine: String get() = "$gate.$line"
 
     /** Stronger now than the agent holds alone. */
@@ -52,7 +68,10 @@ data class TraitLevel(val center: Boolean, val gate: Boolean, val channel: Boole
 }
 
 /** A defined center gives its energy steadily; one that is not defined takes in what it meets. */
-data class TwinCenter(val center: CenterId, val givesAlone: Boolean, val givesNow: Boolean)
+data class TwinCenter(val center: CenterId, val givesAlone: Boolean, val givesNow: Boolean) {
+    /** Where it sits on the line from −4 to +5, the Throat at 0. */
+    val slot: Int get() = TwinTriggerEngine.SLOT.getValue(center)
+}
 
 /** One zodiac frame of the agent: its 384 traits, nine centers and the mechanics that steer them. */
 data class TwinFrameTraits(
@@ -61,6 +80,8 @@ data class TwinFrameTraits(
     val centers: List<TwinCenter>,
     /** Channels that exist only while the meeting lasts. */
     val bridgedChannelIds: List<String>,
+    val sky: List<PlanetaryActivation> = emptyList(),
+    val company: List<PlanetaryActivation> = emptyList(),
 ) {
     val type: HumanDesignTypeId get() = chart.type.id
     val authority: InnerAuthorityId get() = chart.authority.id
@@ -94,11 +115,20 @@ data class TwinStanding(
 data class TwinTraits(
     val sourceInput: BirthInput,
     val frames: Map<ZodiacFrame, TwinFrameTraits>,
+    /** Who the agent is with now, if anyone. */
+    val companyName: String? = null,
 ) {
     fun frame(frame: ZodiacFrame): TwinFrameTraits = frames.getValue(frame)
 
     /** The same trait as it stands in every frame, so mind, body and heart can each carry it differently. */
     fun across(gate: Int, line: Int): Map<ZodiacFrame, TwinTrait> = frames.mapValues { it.value.trait(gate, line) }
+
+    /** How long its authority has to carry something before it can decide. */
+    fun waitDays(frame: ZodiacFrame): Double = when (frame(frame).authority) {
+        InnerAuthorityId.LUNAR -> TwinTraitEngine.LUNAR_CYCLE_DAYS
+        InnerAuthorityId.EMOTIONAL -> TwinTraitEngine.EMOTIONAL_WAIT_DAYS
+        else -> 0.0
+    }
 
     /**
      * Strategy says how something has to arrive; authority says how long it has to be carried first.
@@ -117,12 +147,7 @@ data class TwinTraits(
             // A Reflector's strategy is the lunar cycle itself, which its authority below waits for.
             HumanDesignTypeId.REFLECTOR -> true
         }
-        val waitDays = when (f.authority) {
-            InnerAuthorityId.LUNAR -> TwinTraitEngine.LUNAR_CYCLE_DAYS
-            InnerAuthorityId.EMOTIONAL -> TwinTraitEngine.EMOTIONAL_WAIT_DAYS
-            else -> 0.0
-        }
-        val ready = daysCarried >= waitDays
+        val ready = daysCarried >= waitDays(frame)
         return TwinStanding(
             entryFits = entryFits,
             decisionReady = ready,
@@ -147,7 +172,12 @@ object TwinTraitEngine {
         fromCharts(chartsFor(input, context), context)
 
     /** The agent under the sky at [instant], read in each frame from its own birth anchor. */
-    fun underSky(traits: TwinTraits, instant: Instant = Instant.now(), context: Context? = null): TwinTraits {
+    fun underSky(
+        traits: TwinTraits,
+        instant: Instant = Instant.now(),
+        context: Context? = null,
+        company: TwinTraits? = null,
+    ): TwinTraits {
         val jd = EphemerisEngine.unixMsToJulianDay(instant.toEpochMilli())
         val sky = traits.frames.mapValues { (frame, f) ->
             BodyGraphAnalyzer.computeThirteenActivationsInFrame(
@@ -158,24 +188,25 @@ object TwinTraitEngine {
                 context = context,
             )
         }
-        return meet(traits.charts(), sky, context)
+        return meet(traits.charts(), sky, context, company)
     }
 
     /** Two agents (or an agent and a person) meeting. The result is [self] while the other is present. */
     fun meeting(self: TwinTraits, other: TwinTraits, context: Context? = null): TwinTraits =
-        meet(
-            self.charts(),
-            other.frames.mapValues { it.value.chart.personalityActivations + it.value.chart.designActivations },
-            context,
-        )
+        meet(self.charts(), emptyMap(), context, other)
 
     fun meet(
         frameCharts: Map<ZodiacFrame, CalculatedChart>,
-        visiting: Map<ZodiacFrame, List<PlanetaryActivation>>,
+        sky: Map<ZodiacFrame, List<PlanetaryActivation>>,
         context: Context? = null,
+        company: TwinTraits? = null,
     ): TwinTraits = TwinTraits(
         sourceInput = frameCharts.values.first().input,
-        frames = frameCharts.mapValues { (frame, chart) -> frameTraits(chart, visiting[frame].orEmpty(), context) },
+        frames = frameCharts.mapValues { (frame, chart) -> 
+            val with = company?.frame(frame)?.chart
+            frameTraits(chart, sky[frame].orEmpty(), with?.let { it.personalityActivations + it.designActivations }.orEmpty(), context)
+        },
+        companyName = company?.sourceInput?.name,
     )
 
     private fun chartsFor(input: BirthInput, context: Context?): Map<ZodiacFrame, CalculatedChart> =
@@ -185,9 +216,11 @@ object TwinTraitEngine {
 
     private fun frameTraits(
         chart: CalculatedChart,
-        visiting: List<PlanetaryActivation>,
+        sky: List<PlanetaryActivation>,
+        company: List<PlanetaryActivation>,
         context: Context?,
     ): TwinFrameTraits {
+        val visiting = sky + company
         val constants = HdAssetLoader.constants(context)
         val ownActs = chart.personalityActivations + chart.designActivations
         val own = Graph(ownActs, constants.channels)
@@ -209,6 +242,7 @@ object TwinTraitEngine {
                     fixing = mechanic.fixingState,
                     conscious = chart.personalityActivations.filter { it.gate == gate && it.line == line },
                     unconscious = chart.designActivations.filter { it.gate == gate && it.line == line },
+                    visitors = visiting.filter { it.gate == gate && it.line == line },
                 )
             }
         }
@@ -217,6 +251,8 @@ object TwinTraitEngine {
             traits = traits,
             centers = CenterId.entries.map { TwinCenter(it, it in own.centers, it in now.centers) },
             bridgedChannelIds = (now.channels - own.channels.toSet()).map { it.id },
+            sky = sky,
+            company = company,
         )
     }
 

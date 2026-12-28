@@ -28,6 +28,7 @@ import com.example.engine.TwinCharacter
 import com.example.engine.TwinCharacterStore
 import com.example.engine.TwinSwarmProposal
 import com.example.engine.TwinTraitEngine
+import com.example.engine.TwinTraits
 import com.example.engine.TwinTriggerEngine
 import com.example.engine.TwinTriggerState
 import com.example.engine.ZodiacFrame
@@ -181,6 +182,7 @@ data class AtlasUiState(
     val swarmProposalHistory: List<TwinSwarmProposal> = emptyList(),
     val twinCanGoBack: Boolean = false,
     val twinLookCanGoBack: Boolean = false,
+    val twinWithChartId: String? = null,
     val snackbarMessage: String? = null,
 ) {
     val activeFrameChart: CalculatedChart?
@@ -227,6 +229,9 @@ class MainViewModel(
     private var recomputeJob: Job? = null
     private var twinTraitsJob: Job? = null
     private var twinTraitsInput: BirthInput? = null
+    private var twinOwn: TwinTraits? = null
+    private var twinCompany: TwinTraits? = null
+    private var twinMeetJob: Job? = null
     private val twinCharacterStore = TwinCharacterStore(appContext, userId)
     private val twinPast = ArrayDeque<TwinTriggerState>()
     private val twinTriggerPrefs by lazy { appContext.getSharedPreferences("twin_triggers", Context.MODE_PRIVATE) }
@@ -324,33 +329,62 @@ class MainViewModel(
         if (input == twinTraitsInput && (input == null || twinTraitsJob?.isActive == true)) return
         twinTraitsInput = input
         twinTraitsJob?.cancel()
+        twinMeetJob?.cancel()
+        twinOwn = null
+        twinCompany = null
         // Never leave the previous person's traits on the twin while the new ones are worked out.
         twinPast.clear()
         val before = TwinTriggerEngine.fromJson(input?.let { twinTriggerPrefs.getString(twinTriggerKey(it), null) })
         _uiState.update {
-            it.copy(digitalTwinAgent = it.digitalTwinAgent.copy(traits = null, triggers = before), twinCanGoBack = false)
+            it.copy(digitalTwinAgent = it.digitalTwinAgent.copy(traits = null, triggers = before), twinCanGoBack = false, twinWithChartId = null)
         }
         if (input == null) return
         twinTraitsJob = viewModelScope.launch {
             try {
                 val own = withContext(Dispatchers.Default) { TwinTraitEngine.fromBirth(input, appContext) }
+                twinOwn = own
                 while (true) {
-                    val live = withContext(Dispatchers.Default) { TwinTraitEngine.underSky(own, context = appContext) }
-                    _uiState.update {
-                        val twin = it.digitalTwinAgent
-                        it.copy(
-                            digitalTwinAgent = twin.copy(
-                                traits = live,
-                                triggers = TwinTriggerEngine.rest(twin.triggers, System.currentTimeMillis()),
-                            ),
-                        )
-                    }
+                    showTwinNow(own)
                     delay(TWIN_SKY_REFRESH_MS)
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 _uiState.update { it.copy(snackbarMessage = e.localizedMessage ?: "Unable to give the twin its traits.") }
+            }
+        }
+    }
+
+    /** The twin as it is this moment: its own chart, the sky, and whoever it is with. */
+    private suspend fun showTwinNow(own: TwinTraits) {
+        val company = twinCompany
+        val live = withContext(Dispatchers.Default) { TwinTraitEngine.underSky(own, context = appContext, company = company) }
+        if (own !== twinOwn || company !== twinCompany) return
+        _uiState.update {
+            val twin = it.digitalTwinAgent
+            it.copy(
+                digitalTwinAgent = twin.copy(
+                    traits = live,
+                    triggers = TwinTriggerEngine.rest(twin.triggers, System.currentTimeMillis()),
+                ),
+            )
+        }
+    }
+
+    /** The twin meets someone whose chart is saved here, or is by itself again with null. Its own traits stay as they are. */
+    fun twinMeets(chartId: String?) {
+        val own = twinOwn ?: return
+        val chart = (_uiState.value.chartsState as? UiState.Success)?.data?.firstOrNull { it.id == chartId }
+        twinMeetJob?.cancel()
+        twinMeetJob = viewModelScope.launch {
+            try {
+                twinCompany = chart?.let { withContext(Dispatchers.Default) { TwinTraitEngine.fromBirth(it.toBirthInput(), appContext) } }
+                _uiState.update { it.copy(twinWithChartId = chart?.id) }
+                showTwinNow(own)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update { it.copy(snackbarMessage = "The twin could not meet that chart.") }
             }
         }
     }

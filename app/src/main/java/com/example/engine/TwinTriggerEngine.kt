@@ -152,7 +152,7 @@ object TwinTriggerEngine {
      * Where each center sits on the slot scale. Throat, G and Solar Plexus are given; the other six are CLOSEST.
      * CLOSEST too: the slot as strength, a tenth more or less for each step from the Throat.
      */
-    private val SLOT: Map<CenterId, Int> = mapOf(
+    internal val SLOT: Map<CenterId, Int> = mapOf(
         CenterId.SOLAR_PLEXUS to -4, CenterId.HEAD to -3, CenterId.ROOT to -2, CenterId.SPLEEN to -1,
         CenterId.THROAT to 0, CenterId.SACRAL to 1, CenterId.HEART to 2, CenterId.AJNA to 3, CenterId.G to 5,
     )

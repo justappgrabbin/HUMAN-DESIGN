@@ -126,4 +126,67 @@ class TwinTraitEngineTest {
         assertEquals("me", MainViewModel.twinSourceChart(listOf(sample, friend, me))?.id)
         assertEquals("f", MainViewModel.twinSourceChart(listOf(sample, friend.copy(primaryChart = true), me))?.id)
     }
+
+    @Test
+    fun underTheLineEveryPlanetHasItsColorToneAndBaseFromTheTable() {
+        listOf(alice, bob).flatMap { it.frames.values }.forEach { f ->
+            assertEquals(26, f.traits.sumOf { it.below.size })
+            f.traits.flatMap { it.below }.forEach { b ->
+                assertEquals(b.activation.tone <= 3, b.direction == com.example.engine.ArrowDirection.L)
+                assertNotEquals(b.mode, b.otherMode)
+                assertTrue(com.example.engine.VariablesEngine.motivationFor(b.activation.color, 1).name == b.response)
+                assertTrue(com.example.engine.VariablesEngine.cognitionFor(b.activation.tone).name == b.sense)
+                val base = com.example.engine.VariablesEngine.baseOrientationFor(b.activation.base)
+                assertTrue(base.name.contains(b.base.dimension) && base.name.contains(b.base.field) && base.establishedTeaching.contains(b.base.question))
+            }
+        }
+        assertEquals(listOf("Movement", "Evolution", "Being", "Design", "Space"), com.example.engine.BaseDimension.entries.map { it.dimension })
+    }
+
+    @Test
+    fun meetingYourselfIsTheSameAllTheWayDown() {
+        val f = TwinTraitEngine.meeting(alice, alice, ctx).frame(ZodiacFrame.TROPICAL)
+        assertTrue(f.carried.all { it.sharedDepth == 2 && it.sharesBase && !it.isWoken })
+        assertTrue(f.bridgedChannelIds.isEmpty())
+    }
+
+    @Test
+    fun centersSitOnTheLineFromMinusFourToFive() {
+        val at = alice.frame(ZodiacFrame.TROPICAL).centers.associate { it.center to it.slot }
+        assertEquals(-4, at[com.example.engine.CenterId.SOLAR_PLEXUS])
+        assertEquals(0, at[com.example.engine.CenterId.THROAT])
+        assertEquals(5, at[com.example.engine.CenterId.G])
+        assertEquals(((-4..5) - 4).toSet(), at.values.toSet())
+    }
+
+    @Test
+    fun whereYouStandIsZeroAndNoOrderIsMoved() {
+        for (stand in 1..64) {
+            val counts = (1..64).map { com.example.engine.HexagramFrom(stand, it) }
+            assertEquals((0..63).toSet(), counts.map { it.count }.toSet())
+            assertEquals(0, counts.first { it.gate == stand }.count)
+            assertTrue(counts.groupBy { it.group }.values.all { it.size == 16 })
+        }
+        // From Earth, Heaven is 63; from Heaven, Earth is 63; the two counts are each other's mirror.
+        (1..64).forEach { g ->
+            assertEquals(63, com.example.engine.HexagramFrom(2, g).count + com.example.engine.HexagramFrom(1, g).count)
+        }
+        val wheel = com.example.engine.HdAssetLoader.constants(ctx).raveMandalaOrder.toList()
+        assertEquals(wheel, alice.frame(ZodiacFrame.TROPICAL).traits.chunked(6).map { it.first().gate })
+        assertEquals(41, wheel.first())
+    }
+
+    @Test
+    fun codonTableIsWhatTheLinesSay() {
+        val table = (1..64).map { com.example.engine.GeneticCodonCatalog.forGate(it) }
+        assertEquals(64, table.map { it.codon }.toSet().size)
+        table.forEach {
+            assertEquals(com.example.engine.TwinTriggerEngine.codonFor(it.gate), it.codon)
+            assertEquals(com.example.engine.AstrologyTranslationEngine.booleanInfoForGate(it.gate).binaryBottomToTop, it.binaryLines)
+        }
+        table.groupBy { com.example.engine.TwinTriggerEngine.aminoAcidFor(it.gate) }.filterKeys { it != '*' }
+            .values.forEach { same -> assertEquals(1, same.map { it.aminoAcid }.toSet().size) }
+        assertEquals("Lysine", table[0].aminoAcid)
+        assertEquals("Phenylalanine", table[1].aminoAcid)
+    }
 }

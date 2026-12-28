@@ -3,17 +3,14 @@ package com.example.ui.components
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -36,10 +33,17 @@ import com.example.engine.TwinTrait
 import com.example.engine.TwinTraits
 import com.example.engine.TwinTriggerState
 import com.example.engine.ZodiacFrame
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.min
-import kotlin.math.sin
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.unit.sp
+import com.example.engine.BelowLine
+import com.example.engine.CenterId
+import com.example.engine.HexagramFrom
+import com.example.engine.PlanetBody
+import com.example.engine.TwinApproach
+import com.example.engine.TwinCenter
+import com.example.engine.TwinTriggerEngine
+import kotlin.math.roundToInt
 
 /** The twin's traits on the wheel, live under the current sky, one zodiac frame at a time. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -48,9 +52,13 @@ fun TwinTraitsPanel(
     traits: TwinTraits,
     initialFrame: ZodiacFrame,
     triggers: TwinTriggerState = TwinTriggerState(),
+    others: List<Pair<String, String>> = emptyList(),
+    withId: String? = null,
+    onMeet: (String?) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var frame by rememberSaveable { mutableStateOf(initialFrame) }
+    var gate by rememberSaveable { mutableStateOf<Int?>(null) }
     val shown = traits.frame(frame)
     val exalted = MaterialTheme.colorScheme.primary
     val detriment = MaterialTheme.colorScheme.error
@@ -80,35 +88,73 @@ fun TwinTraitsPanel(
             style = MaterialTheme.typography.bodyMedium,
         )
 
-        // 384 lines in wheel order. Longer tick = held at more levels of the chart.
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            Canvas(Modifier.widthIn(max = 300.dp).fillMaxWidth().aspectRatio(1f).testTag("twin_trait_wheel")) {
-                val outer = min(size.width, size.height) / 2f
-                val inner = outer * 0.62f
-                shown.traits.forEachIndexed { i, t ->
-                    val a = 2.0 * PI * i / shown.traits.size - PI / 2
-                    val dir = Offset(cos(a).toFloat(), sin(a).toFloat())
-                    val reach = inner + (outer - inner) * (0.08f + 0.92f * triggers.strengthOf(frame, t).toFloat())
-                    drawLine(
-                        color = if (t.now.total == 0) track else colorOf(t),
-                        start = center + dir * inner,
-                        end = center + dir * reach,
-                        strokeWidth = if (t.now.line) 5f else 2f,
-                    )
+        TwinWheel(shown, frame, triggers, selectedGate = gate, colorOf = ::colorOf, onGate = { gate = if (gate == it) null else it })
+
+        gate?.let { g ->
+            val sun = shown.chart.personalityActivations.first { it.body == PlanetBody.SUN }.gate
+            val from = HexagramFrom(sun, g)
+            Column(Modifier.testTag("twin_gate_detail"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    "Gate $g · ${shown.trait(g, 1).center.displayName} · ${TwinTriggerEngine.codonFor(g)}",
+                    style = MaterialTheme.typography.labelLarge,
+                )
+                Text(
+                    if (g == sun) "This is where it stands: its Sun."
+                    else "From where it stands, gate $sun: count ${from.count}, ${if (from.changing.size == 1) "line" else "lines"} ${from.changing.sorted().joinToString()} differ",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = neutral,
+                )
+                (6 downTo 1).forEach { l -> shown.trait(g, l).let { TraitSlider(it, triggers.strengthOf(frame, it), colorOf(it), track) } }
+            }
+        }
+
+        CenterLine(shown.centers, exalted, track)
+
+        if (others.isNotEmpty()) {
+            Text("Who it is with", style = MaterialTheme.typography.labelLarge)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(withId == null, { onMeet(null) }, { Text("Nobody") }, Modifier.testTag("twin_meet_nobody"))
+                others.forEach { (id, name) ->
+                    FilterChip(withId == id, { onMeet(id) }, { Text(name) }, Modifier.testTag("twin_meet_$id"))
                 }
             }
-            Text(
-                "${shown.centers.count { it.givesAlone }} centers give\n" +
-                    "${shown.centers.count { it.givesNow && !it.givesAlone }} more under today's sky",
-                style = MaterialTheme.typography.labelSmall,
-                color = neutral,
-            )
+            traits.companyName?.let { name ->
+                val waits = traits.waitDays(frame)
+                Column(Modifier.testTag("twin_company")) {
+                    Text("With $name", style = MaterialTheme.typography.bodyMedium)
+                    listOf("If it starts things" to TwinApproach.SELF_STARTED, "If it is asked" to TwinApproach.ASKED, "If it is invited" to TwinApproach.INVITED)
+                        .forEach { (label, how) ->
+                            Text("$label: ${traits.standing(how, waits, frame).feelsLike}", style = MaterialTheme.typography.bodySmall, color = neutral)
+                        }
+                    if (waits > 0) {
+                        val n = waits.roundToInt()
+                        Text("It has to carry it $n ${if (n == 1) "day" else "days"} first.", style = MaterialTheme.typography.bodySmall, color = neutral)
+                    }
+                    if (shown.bridgedChannelIds.isNotEmpty()) {
+                        Text("Channels made now: ${shown.bridgedChannelIds.joinToString()}", style = MaterialTheme.typography.bodySmall, color = neutral)
+                    }
+                }
+            }
         }
 
         Text("Its own", style = MaterialTheme.typography.labelLarge)
-        shown.carried.forEach { TraitSlider(it, triggers.strengthOf(frame, it), colorOf(it), track) }
+        shown.carried.forEach {
+            Column {
+                TraitSlider(it, triggers.strengthOf(frame, it), colorOf(it), track)
+                it.below.forEach { b -> BelowLineRow(b, neutral) }
+                if (it.visitors.isNotEmpty()) {
+                    val down = listOf("line", "color", "tone")[it.sharedDepth]
+                    Text(
+                        "Met now, the same down to the $down${if (it.sharesBase) ", and the same base" else ""}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = exalted,
+                        modifier = Modifier.padding(start = 44.dp),
+                    )
+                }
+            }
+        }
         if (shown.visiting.isNotEmpty()) {
-            Text("Woken by today's sky", style = MaterialTheme.typography.labelLarge)
+            Text(traits.companyName?.let { "Woken by $it and today's sky" } ?: "Woken by today's sky", style = MaterialTheme.typography.labelLarge)
             shown.visiting.forEach { TraitSlider(it, triggers.strengthOf(frame, it), colorOf(it), track) }
         }
     }
@@ -144,3 +190,54 @@ private fun TraitSlider(trait: TwinTrait, strength: Double, color: Color, track:
         )
     }
 }
+
+/** Color with the end it leans to, the sense of its tone, and the dimension of its base. */
+@Composable
+private fun BelowLineRow(b: BelowLine, color: Color) {
+    val a = b.activation
+    Text(
+        "${a.body.symbol} ${if (b.conscious) "Personality" else "Design"} · ${b.response}: ${b.mode} · ${b.sense} · ${b.base.dimension}, ${b.base.question}",
+        style = MaterialTheme.typography.labelSmall,
+        color = color,
+        modifier = Modifier.padding(start = 44.dp).testTag("twin_below_line"),
+    )
+}
+
+/** The centers from −4 to +5, the Throat at 0. Filled gives by itself, outlined gives only now, faint takes in. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CenterLine(centers: List<TwinCenter>, on: Color, off: Color) {
+    val bySlot = centers.associateBy { it.slot }
+    Column(Modifier.fillMaxWidth().testTag("twin_center_line"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("Its centers, −4 to +5", style = MaterialTheme.typography.labelLarge)
+        Row(Modifier.fillMaxWidth()) {
+            (-4..5).forEach { slot ->
+                val c = bySlot[slot]
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(if (slot < 0) "−${-slot}" else if (slot > 0) "+$slot" else "0", style = MaterialTheme.typography.labelSmall)
+                    Canvas(Modifier.size(18.dp)) {
+                        val r = size.minDimension / 2 - 2f
+                        when {
+                            c == null -> drawCircle(off, r / 3)
+                            c.givesAlone -> drawCircle(on, r)
+                            c.givesNow -> drawCircle(on, r, style = Stroke(3f))
+                            else -> drawCircle(off, r, style = Stroke(3f))
+                        }
+                    }
+                    Text(
+                        c?.let { SHORT.getValue(it.center) } ?: "Crystals",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 7.sp, letterSpacing = 0.sp),
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+            }
+        }
+        Text("Filled gives by itself, ringed bright only gives now, faint takes in.", style = MaterialTheme.typography.labelSmall)
+    }
+}
+
+private val SHORT = mapOf(
+    CenterId.SOLAR_PLEXUS to "Solar", CenterId.HEAD to "Head", CenterId.ROOT to "Root", CenterId.SPLEEN to "Spleen",
+    CenterId.THROAT to "Throat", CenterId.SACRAL to "Sacral", CenterId.HEART to "Heart", CenterId.AJNA to "Ajna", CenterId.G to "G",
+)

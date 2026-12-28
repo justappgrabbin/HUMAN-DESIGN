@@ -48,7 +48,9 @@ import com.example.ui.components.TwinAgentCard
 import com.example.ui.components.TwinCharacterCard
 import com.example.ui.components.TwinTraitsPanel
 import com.example.ui.components.TwinTriggersPanel
+import com.example.firebase.UiState
 import com.example.ui.viewmodel.AtlasUiState
+import com.example.ui.viewmodel.MainViewModel
 
 private val VAULT_LAYERS = listOf(
     "philosophy" to "Personal Philosophy",
@@ -230,6 +232,7 @@ fun DigitalTwinArchitectureSection(
     onDispatchSwarmProposal: (targetAddressUri: String, intent: String, requiresHumanApproval: Boolean) -> Unit,
     modifier: Modifier = Modifier,
     onTwinHears: (String) -> Unit = {},
+    onTwinMeets: (String?) -> Unit = {},
     onTwinBack: () -> Unit = {},
     onTwinWear: (lookJson: String, pictureBase64: String) -> Unit = { _, _ -> },
     onTwinLookBack: () -> Unit = {},
@@ -278,7 +281,16 @@ fun DigitalTwinArchitectureSection(
             TwinAgentCard()
 
             twin.traits?.let {
-                TwinTraitsPanel(traits = it, initialFrame = twin.activeFrameFocus, triggers = twin.triggers)
+                val charts = (state.chartsState as? UiState.Success)?.data.orEmpty()
+                val ownId = MainViewModel.twinSourceChart(charts)?.id
+                TwinTraitsPanel(
+                    traits = it,
+                    initialFrame = twin.activeFrameFocus,
+                    triggers = twin.triggers,
+                    others = charts.filter { c -> c.id != ownId }.map { c -> c.id to c.name },
+                    withId = state.twinWithChartId,
+                    onMeet = onTwinMeets,
+                )
                 TwinTriggersPanel(
                     traits = it,
                     triggers = twin.triggers,
