@@ -402,11 +402,11 @@ object VariablesEngine {
     }
 
     fun baseOrientationFor(base: Int): BaseOrientationSpec = when (base) {
-        1 -> BaseOrientationSpec(1, "Base 1 · Individual / Reactive (Cave)", "Reactivity & Survival Frequency", "Root frequency of individual boundary and primal physical presence (Gate-to-crystal anchor).", "Secondary behavioral correlation between Base 1..5 and personality traits is NOT established in primary Ra Uru Hu texts.")
-        2 -> BaseOrientationSpec(2, "Base 2 · Mind / Integrative (Touch/Mental)", "Mental & Dual Frequency", "Establishes perceptual bridge resonance between body mechanics and dualistic awareness.", "Exact lifestyle prescriptions per Base remain unestablished.")
-        3 -> BaseOrientationSpec(3, "Base 3 · Action / Kinetic (Body)", "Movement & Experiential Frequency", "Physical kinetic frequency anchoring bodily presence in space.", "Exact lifestyle prescriptions per Base remain unestablished.")
-        4 -> BaseOrientationSpec(4, "Base 4 · Manifestation / World", "Material Expression Frequency", "Relates physical presence to tangible environmental manifestation.", "Exact lifestyle prescriptions per Base remain unestablished.")
-        else -> BaseOrientationSpec(5, "Base 5 · Separation / Space (Trans-auric)", "Universal / Spatial Frequency", "Highest frequency in the 5-Base geometry relating individual consciousness to space & collective field.", "Exact lifestyle prescriptions per Base remain unestablished.")
+        1 -> BaseOrientationSpec(1, "Base 1 · Individuality / Movement", "Reactive · Yang/Yang", "Seeing. Answers: Where? Keynote: I Define.", "Secondary behavioral correlation between Base 1..5 and personality traits is NOT established in primary Ra Uru Hu texts.")
+        2 -> BaseOrientationSpec(2, "Base 2 · Mind / Evolution", "Integrative · Yang/Yin", "Taste. Answers: What? Keynote: I Remember.", "Exact lifestyle prescriptions per Base remain unestablished.")
+        3 -> BaseOrientationSpec(3, "Base 3 · Body / Being", "Objective · Yin/Yin", "Touch. Answers: When? Keynote: I Am.", "Exact lifestyle prescriptions per Base remain unestablished.")
+        4 -> BaseOrientationSpec(4, "Base 4 · Ego / Design", "Progressive · Yin/Yang", "Smell. Answers: Why? Keynote: I Design.", "Exact lifestyle prescriptions per Base remain unestablished.")
+        else -> BaseOrientationSpec(5, "Base 5 · Personality / Space", "Subjective · Illusion", "Hearing. Answers: Who? Keynote: I Think.", "Exact lifestyle prescriptions per Base remain unestablished.")
     }
 
     fun profileForCode(p: ArrowDirection, m: ArrowDirection, d: ArrowDirection, e: ArrowDirection): Variable16ConfigProfile {
