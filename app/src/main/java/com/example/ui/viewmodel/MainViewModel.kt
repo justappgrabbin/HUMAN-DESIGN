@@ -25,6 +25,7 @@ import com.example.engine.SensitivityAnalyzer
 import com.example.engine.SensitivityReport
 import com.example.engine.TransitOverlayResult
 import com.example.engine.TwinSwarmProposal
+import com.example.engine.TwinTraitEngine
 import com.example.engine.ZodiacFrame
 import com.example.firebase.ClaimOutcomeStatus
 import com.example.firebase.ClaimTrial
@@ -44,6 +45,7 @@ import com.example.firebase.ResonanceBeacon
 import com.example.firebase.ResonanceLink
 import com.example.firebase.ResonanceLinkStatus
 import com.example.firebase.ResonanceRepository
+import com.example.firebase.RecordTimestamp
 import com.example.firebase.ResidentProfile
 import com.example.firebase.SavedChart
 import com.example.firebase.ScienceCalibrationSummary
@@ -56,6 +58,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -216,6 +219,8 @@ class MainViewModel(
     private var seededDefaultForAccount = false
     private val savedBeaconBaseCache = mutableMapOf<String, ResonanceBeacon>()
     private var recomputeJob: Job? = null
+    private var twinTraitsJob: Job? = null
+    private var twinTraitsInput: BirthInput? = null
 
     init {
         observeUserCharts()
@@ -264,7 +269,7 @@ class MainViewModel(
                         seededDefaultForAccount = true
                         repository.createChart(
                             userId = userId,
-                            name = "Default Sample Chart",
+                            name = SAMPLE_CHART_NAME,
                             birthDate = "1988-10-09",
                             birthTime = "09:15",
                             timezoneId = "America/New_York",
@@ -278,6 +283,8 @@ class MainViewModel(
                         )
                         return@collectLatest
                     }
+
+                    giveTwinItsTraits(charts)
 
                     val currentSelected = _uiState.value.selectedChartId
                     val active = charts.firstOrNull { it.id == currentSelected }
@@ -298,6 +305,31 @@ class MainViewModel(
                         recomputeAllForChart(active, charts)
                     }
                 }
+        }
+    }
+
+    /** The twin takes its traits from its person's own chart, then keeps them moving with the sky. */
+    private fun giveTwinItsTraits(charts: List<SavedChart>) {
+        val input = twinSourceChart(charts)?.toBirthInput()
+        if (input == twinTraitsInput && (input == null || twinTraitsJob?.isActive == true)) return
+        twinTraitsInput = input
+        twinTraitsJob?.cancel()
+        // Never leave the previous person's traits on the twin while the new ones are worked out.
+        _uiState.update { it.copy(digitalTwinAgent = it.digitalTwinAgent.copy(traits = null)) }
+        if (input == null) return
+        twinTraitsJob = viewModelScope.launch {
+            try {
+                val own = withContext(Dispatchers.Default) { TwinTraitEngine.fromBirth(input, appContext) }
+                while (true) {
+                    val live = withContext(Dispatchers.Default) { TwinTraitEngine.underSky(own, context = appContext) }
+                    _uiState.update { it.copy(digitalTwinAgent = it.digitalTwinAgent.copy(traits = live)) }
+                    delay(TWIN_SKY_REFRESH_MS)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update { it.copy(snackbarMessage = e.localizedMessage ?: "Unable to give the twin its traits.") }
+            }
         }
     }
 
@@ -1295,6 +1327,24 @@ class MainViewModel(
 
     fun clearSnackbar() {
         _uiState.update { it.copy(snackbarMessage = null) }
+    }
+
+    companion object {
+        private const val SAMPLE_CHART_NAME = "Default Sample Chart"
+
+        /** The Moon, the fastest body, crosses a line in a little under two hours. */
+        private const val TWIN_SKY_REFRESH_MS = 30L * 60L * 1000L
+
+        /**
+         * Whose chart the twin is made from: the one marked primary, or else the first the person added.
+         * The seeded sample only counts while there is nothing else, and saving a friend changes nothing.
+         */
+        internal fun twinSourceChart(charts: List<SavedChart>): SavedChart? {
+            val real = charts.filter { it.name != SAMPLE_CHART_NAME }
+            return real.firstOrNull { it.primaryChart }
+                ?: real.minByOrNull { it.createdAt ?: RecordTimestamp() }
+                ?: charts.firstOrNull()
+        }
     }
 
     class Factory(

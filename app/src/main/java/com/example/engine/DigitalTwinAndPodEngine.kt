@@ -56,6 +56,8 @@ data class DigitalTwinAgent(
     val developmentalNotes: List<String> = emptyList(),
     val activeFrameFocus: ZodiacFrame = ZodiacFrame.TROPICAL,
     val lastUpdatedMs: Long = System.currentTimeMillis(),
+    /** Human Design traits from the owner's chart. Null only until that chart has been calculated. */
+    val traits: TwinTraits? = null,
 )
 
 data class TwinSwarmProposal(

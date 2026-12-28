@@ -272,6 +272,11 @@ class AppLaunchCrashTest {
         composeRule.waitUntil(timeoutMillis = 5_000) {
             composeRule.onAllNodesWithTag("digital_twin_section").fetchSemanticsNodes().isNotEmpty()
         }
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodesWithTag("twin_traits_panel").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("twin_frame_siderealFagan").performScrollTo().performClick()
+        composeRule.waitForIdle()
 
         selectDropdownOption("science_mode_dropdown", "science_tab_matter_lab")
         selectDropdownOption("matter_sheet_size_dropdown", "matter_size_48")

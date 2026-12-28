@@ -44,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.engine.ZodiacFrame
 import com.example.firebase.MyLifeVaultEntry
+import com.example.ui.components.TwinTraitsPanel
 import com.example.ui.viewmodel.AtlasUiState
 
 private val VAULT_LAYERS = listOf(
@@ -259,6 +260,8 @@ fun DigitalTwinArchitectureSection(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+
+            twin.traits?.let { TwinTraitsPanel(traits = it, initialFrame = twin.activeFrameFocus) }
 
             OutlinedTextField(
                 value = twinName,
