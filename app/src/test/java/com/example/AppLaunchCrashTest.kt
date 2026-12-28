@@ -280,7 +280,7 @@ class AppLaunchCrashTest {
         composeRule.waitForIdle()
         // Letters reach the twin, land as situations, and can be taken back.
         composeRule.onNodeWithTag("twin_say_input").performScrollTo()
-            .performTextReplacement("acegik acegik bdfhjl and I am proud of the revolution")
+            .performTextReplacement(twinWords("11", "11", "11", "11", "11", "11", "00", "00", "00") + " and I am proud of the revolution")
         composeRule.onNodeWithTag("twin_say_button").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("twin_hexagram_counts").assertExists()
@@ -389,5 +389,17 @@ class AppLaunchCrashTest {
         composeRule.onNodeWithTag("consultant_message_input").performTextReplacement("Compare Tropical and Draconic Mean")
         composeRule.onNodeWithTag("consultant_send_button").performClick()
         composeRule.waitForIdle()
+    }
+
+    /** Words that spell the given nucleotides, found by looking, so the screen test writes no word by hand. */
+    private fun twinWords(vararg nucleotides: String): String {
+        val letters = "abcdefghijklmnopqrstuvwxyz"
+        return nucleotides.joinToString(" ") { n ->
+            var found: String? = null
+            loop@ for (a in letters) for (b in letters) for (c in letters) {
+                if (com.example.engine.TwinTriggerEngine.nucleotideOf("$a$b$c") == n) { found = "$a$b$c"; break@loop }
+            }
+            found!!
+        }
     }
 }

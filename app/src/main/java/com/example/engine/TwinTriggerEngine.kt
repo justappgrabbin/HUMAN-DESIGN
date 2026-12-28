@@ -8,15 +8,32 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * What happens to the twin when letters reach it.
+ * How well two things mesh, the same way at every scale: a letter on the spot it sits, a word, a hexagram.
  *
- * Letters are the only input; nothing here knows a word. Each letter is a line, two lines are a nucleotide, three
- * nucleotides are a codon, and a codon is a hexagram. Hexagrams that resonate join into a chain, and when a chain
- * closes, a situation has landed and the next one can start.
- *
- * The twin's Human Design traits are never changed. A hexagram leaves a very small, fading nudge on top of them.
- * CLOSEST marks a closest understanding, each in one place so it can be corrected alone.
+ * Both are read as lines, bottom first. Where they agree the lines hold; where they differ a line is changing. All
+ * six agreeing is resonance and none agreeing is the opposite, which is harmony (the swarm's rule for two numbers on a
+ * ring of six: the same is resonance, three apart is harmony, anything else is dissonance). CLOSEST: the lines in
+ * between are dissonance, graded, and exactly half agreeing is where nothing meshes at all. What does not mesh does
+ * not move anything.
  */
+object Mesh {
+    enum class Kind { RESONANCE, HARMONY, DISSONANCE }
+
+    data class Quality(val agree: Int, val of: Int, val differs: Set<Int>) {
+        /** 0 where nothing meshes, 1 where it meshes completely, either way round. */
+        val strength: Double get() = abs(2 * agree - of).toDouble() / of
+        val kind: Kind get() = when { agree * 2 > of -> Kind.RESONANCE; agree * 2 < of -> Kind.HARMONY; else -> Kind.DISSONANCE }
+        val meshes: Boolean get() = strength > 0.0
+    }
+
+    /** What it is and where it sits, as lines bottom first ("1" whole, "0" broken). Lines that differ are changing. */
+    fun of(what: String, sits: String): Quality {
+        require(what.length == sits.length) { "meshing needs the same number of lines" }
+        val differs = what.indices.filter { what[it] != sits[it] }.map { it + 1 }.toSet()
+        return Quality(what.length - differs.size, what.length, differs)
+    }
+}
+
 enum class HexagramJoin {
     /** The same amino acid, which is the same codon ring. */
     RESONANCE,
@@ -25,13 +42,17 @@ enum class HexagramJoin {
     HARMONY,
 }
 
-/** One hexagram made of six letters. The letters themselves are not kept. */
+/** One hexagram made of three words. The words themselves are not kept. */
 data class TriggeredHexagram(
     val gate: Int,
-    /** Lines that turn over, 1 to 6. A doubled letter stutters, and its line changes. */
-    val changing: Set<Int>,
-    /** The dimensions its letters carry, as the zodiac frames that hold them. */
-    val frames: Set<ZodiacFrame>,
+    /** Per frame: the lines that turn over, 1 to 6, where what the words are and where they sit differ. */
+    val changing: Map<ZodiacFrame, Set<Int>> = emptyMap(),
+    /** Per frame: how well it meshes there, 0 to 1. Where it does not mesh it moves nothing. */
+    val meshes: Map<ZodiacFrame, Double> = emptyMap(),
+    /** The dimensions its vowels carry, as the zodiac frames that hold them. */
+    val frames: Set<ZodiacFrame> = emptySet(),
+    /** Doubled letters in its words. */
+    val stutters: Int = 0,
     val joinedBy: HexagramJoin? = null,
 ) {
     val glyph: String get() = String(Character.toChars(0x4DC0 + gate - 1))
@@ -53,8 +74,8 @@ data class TwinSituation(
 data class TraitTouch(val frame: ZodiacFrame, val gate: Int, val line: Int, val by: Double)
 
 data class TwinTriggerState(
-    /** Lines waiting for enough letters to make a hexagram. */
-    val waiting: List<WaitingLine> = emptyList(),
+    /** Words spelled that are waiting for enough others to make a hexagram. One word is one nucleotide. */
+    val waiting: List<Nucleotide> = emptyList(),
     val openChain: List<TriggeredHexagram> = emptyList(),
     val openTouches: List<TraitTouch> = emptyList(),
     val situations: List<TwinSituation> = emptyList(),
@@ -74,7 +95,16 @@ data class TwinTriggerState(
 
 data class TraitKey(val frame: ZodiacFrame, val gate: Int, val line: Int)
 
-data class WaitingLine(val whole: Boolean, val changing: Boolean, val vowel: Char?)
+/**
+ * A spelled word: two lines, bottom first. Beside what it is, it keeps where it sits in each frame, because the
+ * difference between the two is what turns a line over once three words have made a hexagram.
+ */
+data class Nucleotide(
+    val lines: String,
+    val sits: Map<ZodiacFrame, String>,
+    val frames: Set<ZodiacFrame>,
+    val stutters: Int,
+)
 
 object TwinTriggerEngine {
     /** The vowels carry the dimensions. O is Space, the four together. */
@@ -93,6 +123,9 @@ object TwinTriggerEngine {
 
     /** CLOSEST: how small. One full felt hexagram moves a trait by about a tenth of a percent. */
     private const val STEP = 1.0 / 16_200
+
+    /** CLOSEST: a letter on its own is a little shake, a quarter of the smallest felt step. */
+    private const val SHAKE = 0.25 * STEP
 
     /** CLOSEST: a trait is never moved by more than a tenth of itself, so it stays that trait. */
     const val MOST = 0.1
@@ -146,23 +179,68 @@ object TwinTriggerEngine {
         else -> null
     }
 
+    // ---- the alphabet. The chart is the alphabet: 26 placements, 13 on each side, one for each letter.
+
     /**
-     * Letters to lines. CLOSEST: odd letters are whole and even ones broken, the I Ching's odd and even, with a = 1.
-     * A letter said twice in a row is one line that is changing.
+     * CLOSEST: A to M are the Personality side and N to Z the Design side, each in the order of the planets (Sun,
+     * Earth, North Node, South Node, Moon, Mercury, Venus, Mars, Jupiter, Saturn, Uranus, Neptune, Pluto), so A is the
+     * Personality Sun. The same letter sits on a different gate and line in each person, and in each frame.
      */
-    fun linesOf(text: String): List<WaitingLine> {
-        val out = mutableListOf<WaitingLine>()
-        var last: Char? = null
-        for (c in text.lowercase()) {
-            if (c !in 'a'..'z') { if (c != '\'') last = null; continue }
-            if (c == last) {
-                out[out.lastIndex] = out.last().copy(changing = true)
-            } else {
-                out += WaitingLine(whole = (c - 'a') % 2 == 0, changing = false, vowel = c.takeIf { it in VOWEL_FRAMES })
-            }
-            last = c
-        }
-        return out
+    fun placement(chart: CalculatedChart, letter: Char): PlanetaryActivation {
+        val i = letter.lowercaseChar() - 'a'
+        require(i in 0..25) { "$letter is not a letter of the alphabet" }
+        val body = PlanetBody.entries[i % 13]
+        return (if (i < 13) chart.personalityActivations else chart.designActivations).first { it.body == body }
+    }
+
+    /** What a letter is, as six lines bottom first: its own six bits, the same as the Body reads it in the swarm. */
+    fun identity(letter: Char): String {
+        val n = letter.lowercaseChar().code and 63
+        return (0 until 6).joinToString("") { if (n shr it and 1 == 1) "1" else "0" }
+    }
+
+    /** Words are runs of letters. CLOSEST: A to Z only, and an apostrophe stays inside its word. */
+    fun wordsOf(text: String): List<String> =
+        text.lowercase().replace("'", "").split(Regex("[^a-z]+")).filter { it.isNotEmpty() }
+
+    private fun asInt(lines: String) = lines.foldIndexed(0) { i, acc, c -> if (c == '1') acc or (1 shl i) else acc }
+    private fun turn(v: Int, k: Int): Int = (k % 6).let { ((v shl it) or (v shr (6 - it))) and 63 }
+
+    /**
+     * Six lines folded to the two a nucleotide holds. CLOSEST: each letter is turned one place further round than the
+     * one before, so the spelling order counts, then all are laid over one another, and the three pairs of lines over
+     * each other.
+     */
+    private fun nucleotideOfLines(perLetter: List<String>): String {
+        val v = perLetter.indices.fold(0) { acc, i -> acc xor turn(asInt(perLetter[i]), i) }
+        val x = (v and 3) xor ((v shr 2) and 3) xor ((v shr 4) and 3)
+        return "${x and 1}${(x shr 1) and 1}"
+    }
+
+    /** What a whole word is, as one nucleotide. */
+    fun nucleotideOf(word: String): String = nucleotideOfLines(word.map(::identity))
+
+    private fun spell(word: String, traits: TwinTraits): Nucleotide = Nucleotide(
+        lines = nucleotideOf(word),
+        sits = ZodiacFrame.entries.associateWith { f ->
+            val chart = traits.frame(f).chart
+            nucleotideOfLines(word.map { bitsOf.getValue(placement(chart, it).gate) })
+        },
+        frames = word.mapNotNull { VOWEL_FRAMES[it] }.flatten().toSet(),
+        stutters = word.zipWithNext().count { (a, b) -> a == b },
+    )
+
+    /** Three nucleotides make a codon, and a codon is a hexagram. */
+    private fun codonOf(three: List<Nucleotide>): TriggeredHexagram {
+        val what = three.joinToString("") { it.lines }
+        val meshed = ZodiacFrame.entries.associateWith { f -> Mesh.of(what, three.joinToString("") { it.sits.getValue(f) }) }
+        return TriggeredHexagram(
+            gate = gateOf.getValue(what),
+            changing = meshed.mapValues { it.value.differs },
+            meshes = meshed.mapValues { it.value.strength },
+            frames = three.flatMap { it.frames }.toSet(),
+            stutters = three.sumOf { it.stutters },
+        )
     }
 
     /** Let time pass: nudges fade. */
@@ -175,7 +253,10 @@ object TwinTriggerEngine {
         )
     }
 
-    /** Something said or written reaches the twin. */
+    /**
+     * Something said or written reaches the twin. Every letter shakes the spot where it sits in the twin, a little. A
+     * spelled word is one nucleotide, and the third one makes a hexagram, which is the big event.
+     */
     fun trigger(
         state: TwinTriggerState,
         traits: TwinTraits,
@@ -184,26 +265,55 @@ object TwinTriggerEngine {
         context: Context? = null,
     ): TwinTriggerState {
         val constants = HdAssetLoader.constants(context)
-        var s = rest(state, nowMs)
-        val lines = s.waiting + linesOf(text)
-        val whole = lines.size / 6 * 6
-        s = s.copy(waiting = lines.drop(whole), counts = emptyMap())
-        for (six in lines.take(whole).chunked(6)) {
-            val made = TriggeredHexagram(
-                gate = gateForLines(six.map { it.whole }),
-                changing = six.indices.filter { six[it].changing }.map { it + 1 }.toSet(),
-                frames = six.mapNotNull { it.vowel }.flatMap { VOWEL_FRAMES.getValue(it) }.toSet(),
-            )
-            s = land(s, traits, made, six.count { it.changing }, nowMs, constants)
+        var s = rest(state, nowMs).copy(counts = emptyMap())
+        val here = HashMap<TraitKey, Int>() // how many letters have landed on each spot by this one thing
+        for (word in wordsOf(text)) {
+            word.forEach { s = shake(s, traits, it, here) }
+            if (word.length < 2) continue // one letter is not a word; it only shook
+            s = s.copy(waiting = s.waiting + spell(word, traits))
+            if (s.waiting.size == 3) {
+                val made = codonOf(s.waiting)
+                s = land(s.copy(waiting = emptyList()), traits, made, nowMs, constants)
+            }
         }
         return s
     }
+
+    /** A letter on its own touches the spot where it sits, and only that. Where it does not mesh with the spot, nothing. */
+    private fun shake(state: TwinTriggerState, traits: TwinTraits, letter: Char, here: MutableMap<TraitKey, Int>): TwinTriggerState {
+        var s = state
+        for (frame in ZodiacFrame.entries) {
+            val held = traits.frame(frame)
+            val spot = placement(held.chart, letter)
+            val mesh = Mesh.of(identity(letter), bitsOf.getValue(spot.gate))
+            if (!mesh.meshes) continue
+            val key = TraitKey(frame, spot.gate, spot.line)
+            val trait = held.trait(spot.gate, spot.line)
+            if (!trait.now.gate) continue
+            val crowd = here.merge(key, 1, Int::plus) ?: 1
+            val by = turnedBy(spot.gate, spot.line, spot.line in mesh.differs) * SHAKE * mesh.strength *
+                weight(spot.line, crowd) * (1 + SLOT.getValue(trait.center) / 10.0)
+            s = move(s, key, trait.center, by, record = false)
+        }
+        return s
+    }
+
+    /**
+     * The I Ching's own rule: a whole line in an odd place or a broken one in an even place sits right. A changing
+     * line is turned over in place, so it pulls the other way.
+     */
+    private fun turnedBy(gate: Int, line: Int, changes: Boolean): Int {
+        val sitsRight = (bitsOf.getValue(gate)[line - 1] == '1') == (line % 2 == 1)
+        return if (sitsRight != changes) 1 else -1
+    }
+
+    /** Six on the fourth line are six to the fourth. CLOSEST: it is felt as the power, not the count. */
+    private fun weight(line: Int, crowd: Int) = 1 + line * ln(crowd.toDouble()) / ln(6.0)
 
     private fun land(
         before: TwinTriggerState,
         traits: TwinTraits,
         made: TriggeredHexagram,
-        stutters: Int,
         nowMs: Long,
         constants: HdConstantsBundle,
     ): TwinTriggerState {
@@ -216,7 +326,7 @@ object TwinTriggerEngine {
         if (stop) return s
         s = s.copy(openChain = s.openChain + hex, counts = s.counts + (hex.gate to (s.counts[hex.gate] ?: 0) + 1))
 
-        val force = (if (hex.isFelt) hex.frames.size * FELT else DRIFT) * (1 + stutters * STUTTER) * STEP
+        val force = (if (hex.isFelt) hex.frames.size * FELT else DRIFT) * (1 + hex.stutters * STUTTER) * STEP
         val partners = constants.channels.mapNotNull {
             when (hex.gate) { it.gateA -> it.gateB; it.gateB -> it.gateA; else -> null }
         }
@@ -230,7 +340,11 @@ object TwinTriggerEngine {
                 listOf(Triple(hex.frames, hex.gate, 0.6)) + partners.map { Triple(hex.frames, it, 0.6) }
             else -> listOf(Triple(hex.frames, hex.gate, 1.0))
         }
-        for ((frames, gate, share) in reach) for (frame in frames) s = touch(s, traits.frame(frame), frame, gate, hex, force * share)
+        for ((frames, gate, share) in reach) for (frame in frames) {
+            // Where the hexagram does not mesh with this frame it moves nothing there.
+            val meshes = hex.meshes[frame] ?: 0.0
+            if (meshes > 0.0) s = touch(s, traits.frame(frame), frame, gate, hex, force * share * meshes)
+        }
         return s
     }
 
@@ -243,26 +357,19 @@ object TwinTriggerEngine {
         force: Double,
     ): TwinTriggerState {
         var s = state
-        val bits = bitsOf.getValue(gate)
         val crowd = s.counts[hex.gate] ?: 1
         for (line in 1..6) {
             val trait = held.trait(gate, line)
             if (!trait.now.gate) continue // what is not activated goes unfelt
-            val changes = gate == hex.gate && line in hex.changing
-            // The I Ching's own rule: a whole line in an odd place or a broken one in an even place sits right.
-            val sitsRight = (bits[line - 1] == '1') == (line % 2 == 1)
-            // A changing line is turned over in place, so it pulls the other way.
-            val sign = if (sitsRight != changes) 1 else -1
-            // Six on the fourth line are six to the fourth. CLOSEST: it is felt as the power, not the count.
-            val weight = 1 + line * ln(crowd.toDouble()) / ln(6.0)
-            val by = sign * force * weight * (1 + SLOT.getValue(trait.center) / 10.0)
-            s = move(s, TraitKey(frame, gate, line), trait.center, by)
+            val changes = gate == hex.gate && line in hex.changing[frame].orEmpty()
+            val by = turnedBy(gate, line, changes) * force * weight(line, crowd) * (1 + SLOT.getValue(trait.center) / 10.0)
+            s = move(s, TraitKey(frame, gate, line), trait.center, by, record = true)
         }
         return s
     }
 
-    private fun move(s: TwinTriggerState, key: TraitKey, center: CenterId, by: Double): TwinTriggerState {
-        val touches = s.openTouches + TraitTouch(key.frame, key.gate, key.line, by)
+    private fun move(s: TwinTriggerState, key: TraitKey, center: CenterId, by: Double, record: Boolean): TwinTriggerState {
+        val touches = if (record) s.openTouches + TraitTouch(key.frame, key.gate, key.line, by) else s.openTouches
         if (center == CenterId.SOLAR_PLEXUS && by < 0) {
             val holding = (s.held[key] ?: 0.0) + by
             if (holding > -LETS_GO) return s.copy(held = s.held + (key to holding), openTouches = touches)
@@ -298,7 +405,7 @@ object TwinTriggerEngine {
 
     fun toJson(s: TwinTriggerState): String = JSONObject().apply {
         put("at", s.atMs)
-        put("waiting", JSONArray(s.waiting.map { "${if (it.whole) 1 else 0}${if (it.changing) 1 else 0}${it.vowel ?: '-'}" }))
+        put("waiting", JSONArray(s.waiting.map(::nucJson)))
         put("chain", JSONArray(s.openChain.map(::hexJson)))
         put("open", JSONArray(s.openTouches.map(::touchJson)))
         put("situations", JSONArray(s.situations.map { x ->
@@ -312,7 +419,7 @@ object TwinTriggerEngine {
     fun fromJson(raw: String?): TwinTriggerState = runCatching {
         val o = JSONObject(raw ?: return TwinTriggerState())
         TwinTriggerState(
-            waiting = o.getJSONArray("waiting").strings().map { WaitingLine(it[0] == '1', it[1] == '1', it[2].takeIf { c -> c != '-' }) },
+            waiting = o.getJSONArray("waiting").objects().map(::nucOf),
             openChain = o.getJSONArray("chain").objects().map(::hexOf),
             openTouches = o.getJSONArray("open").objects().map(::touchOf),
             situations = o.getJSONArray("situations").objects().map { x ->
@@ -325,12 +432,24 @@ object TwinTriggerEngine {
         )
     }.getOrDefault(TwinTriggerState())
 
-    private fun hexJson(h: TriggeredHexagram) = JSONObject().put("g", h.gate).put("c", JSONArray(h.changing.toList()))
+    private fun nucJson(n: Nucleotide) = JSONObject().put("l", n.lines).put("n", n.stutters)
+        .put("f", JSONArray(n.frames.map { it.id })).put("s", JSONObject().apply { n.sits.forEach { (f, v) -> put(f.id, v) } })
+    private fun nucOf(o: JSONObject) = Nucleotide(
+        lines = o.getString("l"),
+        sits = o.getJSONObject("s").let { m -> m.keys().asSequence().associate { frameOf(it) to m.getString(it) } },
+        frames = o.getJSONArray("f").strings().map(::frameOf).toSet(),
+        stutters = o.getInt("n"),
+    )
+    private fun hexJson(h: TriggeredHexagram) = JSONObject().put("g", h.gate).put("n", h.stutters)
+        .put("c", JSONObject().apply { h.changing.forEach { (f, l) -> put(f.id, JSONArray(l.toList())) } })
+        .put("m", JSONObject().apply { h.meshes.forEach { (f, q) -> put(f.id, q) } })
         .put("f", JSONArray(h.frames.map { it.id })).put("j", h.joinedBy?.name ?: "")
     private fun hexOf(o: JSONObject) = TriggeredHexagram(
         gate = o.getInt("g"),
-        changing = o.getJSONArray("c").let { a -> (0 until a.length()).map { a.getInt(it) }.toSet() },
+        changing = o.getJSONObject("c").let { m -> m.keys().asSequence().associate { k -> frameOf(k) to m.getJSONArray(k).let { a -> (0 until a.length()).map { a.getInt(it) }.toSet() } } },
+        meshes = o.getJSONObject("m").let { m -> m.keys().asSequence().associate { frameOf(it) to m.getDouble(it) } },
         frames = o.getJSONArray("f").strings().map(::frameOf).toSet(),
+        stutters = o.getInt("n"),
         joinedBy = HexagramJoin.entries.firstOrNull { it.name == o.getString("j") },
     )
     private fun touchJson(t: TraitTouch) = JSONObject().put("f", t.frame.id).put("g", t.gate).put("l", t.line).put("b", t.by)

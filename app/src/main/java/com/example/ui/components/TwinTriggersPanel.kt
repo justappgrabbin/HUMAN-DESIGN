@@ -63,13 +63,13 @@ fun TwinTriggersPanel(
         val most = triggers.counts.entries.sortedByDescending { it.value }.take(6)
         if (most.isNotEmpty()) {
             Text(
-                most.joinToString("   ") { "${TriggeredHexagram(it.key, emptySet(), emptySet()).glyph} ${it.key} ×${it.value}" },
+                most.joinToString("   ") { "${TriggeredHexagram(gate = it.key).glyph} ${it.key} ×${it.value}" },
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.testTag("twin_hexagram_counts"),
             )
         }
         Text(
-            if (triggers.openChain.isEmpty()) "Letters waiting to make a hexagram: ${triggers.waiting.size} of 6"
+            if (triggers.openChain.isEmpty()) "Words waiting to make a hexagram: ${triggers.waiting.size} of 3"
             else "Open now: ${chainText(triggers.openChain)}",
             style = MaterialTheme.typography.bodySmall,
             color = quiet,
