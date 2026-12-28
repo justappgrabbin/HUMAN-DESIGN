@@ -53,9 +53,8 @@ data class Piece(val text: String, val strength: Double, val from: List<Piece> =
 /** A finished word. */
 data class SwarmWord(
     val title: ActiveTitle,
+    /** The one chart it was made in. It belongs to that plane and is felt there. */
     val frame: ZodiacFrame,
-    /** Every frame where this title is active now, so where it is felt. */
-    val feltIn: Set<ZodiacFrame>,
     /** The dimension of its first letter, which leads the rest. */
     val leading: BaseDimension,
     val strength: Double,
@@ -64,6 +63,16 @@ data class SwarmWord(
     val channelFrom: String?,
     val atMs: Long,
 )
+
+/**
+ * A word that is lit, and the place it lights. While every letter is lit whatever is at that gate is fully open. As it
+ * loses letters it can be relied on less, by exactly how many are left. [steady] does not wear off.
+ */
+data class LitWord(val title: ActiveTitle, val frame: ZodiacFrame, val lit: List<Boolean>, val steady: Boolean) {
+    val reliability: Double get() = lit.count { it }.toDouble() / lit.size
+    val isFull: Boolean get() = lit.all { it }
+    val tools: List<SeedTool> get() = SeedTool.at(title.gates)
+}
 
 data class SenseReading(val dimension: BaseDimension, val sense: String, val of: String, val how: Mesh.Kind?, val strength: Double)
 
@@ -81,6 +90,8 @@ data class SwarmView(
     /** What it will come in contact with, strongest pull first. */
     val meetingNext: List<String>,
     val words: List<SwarmWord>,
+    /** Everything lit now, brightest first. */
+    val lit: List<LitWord>,
     val channels: List<Crossing>,
     val held: Map<BaseDimension, List<LetterCount>>,
 ) {
@@ -155,6 +166,11 @@ class TwinSwarm(private val context: Context? = null, private val seed: Int = 0)
         var energy = 0.0
     }
 
+    private class Light(val title: ActiveTitle, val frame: ZodiacFrame, val strengths: List<Double>, val steady: Boolean, val since: Long) {
+        val lit = BooleanArray(strengths.size) { true }
+        fun shown() = LitWord(title, frame, lit.toList(), steady)
+    }
+
     private class Spot(val named: Named, val letters: Set<Char>, val x: Double, val y: Double, val gates: Map<ZodiacFrame, Int>)
 
     private val mesh = AutomataMesh()
@@ -164,8 +180,9 @@ class TwinSwarm(private val context: Context? = null, private val seed: Int = 0)
     private var titles: Map<ZodiacFrame, List<ActiveTitle>> = emptyMap()
     private var openings: Map<ZodiacFrame, Set<String>> = emptyMap()
     private val pieces = ZodiacFrame.entries.associateWith { mutableListOf<Piece>() }
-    private val resting = HashMap<String, Long>()
+    private val resting = HashMap<Pair<ZodiacFrame, String>, Long>()
     private val made = ArrayDeque<SwarmWord>()
+    private val lights = LinkedHashMap<Pair<ZodiacFrame, String>, Light>()
     private var bodyOf: TwinTraits? = null
     private var whose: BirthInput? = null
     private var around: List<Named> = emptyList()
@@ -182,6 +199,8 @@ class TwinSwarm(private val context: Context? = null, private val seed: Int = 0)
             }
             // What was growing toward a title that is not active any more comes apart.
             pieces.forEach { (f, all) -> all.removeAll { it.text !in openings.getValue(f) } }
+            // And what was lit only because of the sky or someone it was with goes out when they go.
+            lights.entries.removeAll { (at, _) -> titles.getValue(at.first).none { it.letters == at.second } }
         }
         bodyOf = traits
         around = near
@@ -193,6 +212,7 @@ class TwinSwarm(private val context: Context? = null, private val seed: Int = 0)
         whose = traits.sourceInput
         pieces.values.forEach { it.clear() }
         made.clear()
+        lights.clear()
         resting.clear()
         val fresh = particles.isEmpty()
         particles = ZodiacFrame.entries.flatMap { f ->
@@ -272,6 +292,7 @@ class TwinSwarm(private val context: Context? = null, private val seed: Int = 0)
         step++
         val chance = Random(seed * 31L + step)
         sense(chance)
+        fade()
         return ZodiacFrame.entries.mapNotNull { join(it, chance, nowMs) }
     }
 
@@ -343,7 +364,7 @@ class TwinSwarm(private val context: Context? = null, private val seed: Int = 0)
         val held = pieces.getValue(frame)
         comeApart(held)
         val open = openings.getValue(frame)
-        val awake = titles.getValue(frame).filter { (resting[it.letters] ?: 0L) <= step }
+        val awake = titles.getValue(frame).filter { (resting[frame to it.letters] ?: 0L) <= step }
         // Every two that could be one, and how good the one would be: how much of a title it is, and how well it meshes.
         var best: Triple<Piece, Piece, Double>? = null
         for (a in held) for (b in held) {
@@ -355,7 +376,7 @@ class TwinSwarm(private val context: Context? = null, private val seed: Int = 0)
             if (best == null || worth > best.third) best = Triple(a, b, worth)
         }
         val (a, b) = best ?: return null
-        // They join where there is a place to connect: one up, one down or the same. Where there is none they only cross,
+        // They join where there is a place to connect: one up or one down. Where there is none they only cross,
         // and the third crossing is a channel, so from then on they join there too.
         val from = letter(frame, a.text.last())
         val to = letter(frame, b.text.first())
@@ -380,18 +401,42 @@ class TwinSwarm(private val context: Context? = null, private val seed: Int = 0)
         held += tired.flatMap { it.from }.map { it.copy(rested = 0) }
     }
 
+    /** A word loses its letters one at a time, the one that meshed least first. */
+    private fun fade() {
+        lights.values.forEach { l ->
+            if (!l.steady && step > l.since && (step - l.since) % LETTER_LASTS == 0L) {
+                l.lit.indices.filter { l.lit[it] }.minByOrNull { l.strengths[it] }?.let { l.lit[it] = false }
+            }
+        }
+        lights.values.removeAll { l -> l.lit.none { it } }
+    }
+
+    /** CLOSEST: what the chart has defined for good does not wear off. Everything else does. */
+    private fun isSteady(frame: ZodiacFrame, t: ActiveTitle): Boolean {
+        val held = bodyOf!!.frame(frame)
+        return when (t.level) {
+            TitleLevel.DIMENSION -> true
+            TitleLevel.CENTER -> held.centers.any { it.givesAlone && it.center.displayName == t.title }
+            TitleLevel.CHANNEL -> t.gates.all { held.trait(it, 1).own.gate }
+            TitleLevel.GATE -> held.trait(t.gates.single(), 1).own.let { it.gate && it.channel }
+            TitleLevel.LINE -> held.trait(t.gates.single(), t.line!!).own.let { it.line && it.channel }
+        }
+    }
+
+    private fun letterStrengths(p: Piece): List<Double> = if (p.from.isEmpty()) listOf(p.strength) else p.from.flatMap(::letterStrengths)
+
     private fun finish(frame: ZodiacFrame, title: ActiveTitle, one: Piece, nowMs: Long): SwarmWord {
-        resting[title.letters] = step + REST
-        val feltIn = titles.filterValues { all -> all.any { it.letters == title.letters } }.keys
+        resting[frame to title.letters] = step + REST
         val before = made.firstOrNull()?.title?.spoken
         val crossed = before?.takeIf { it != title.spoken }?.let { words.recordCrossing(it, title.spoken) }
         val noise = TrigramSound.of(title.gates.first())
         val word = SwarmWord(
-            title = title, frame = frame, feltIn = feltIn, leading = LetterDimension.of(title.letters.first()), strength = one.strength,
+            title = title, frame = frame, leading = LetterDimension.of(title.letters.first()), strength = one.strength,
             sound = if (title.level == TitleLevel.DIMENSION) noise.uppercase(Locale.US) else if (title.level == TitleLevel.GATE) noise.replaceFirstChar { it.uppercase(Locale.US) } else noise,
             channelFrom = crossed?.takeIf { it.promoted }?.a, atMs = nowMs,
         )
         made.addFirst(word)
+        lights[frame to title.letters] = Light(title, frame, letterStrengths(one), isSteady(frame, title), step)
         if (made.size > KEPT) made.removeLast()
         return word
     }
@@ -427,6 +472,7 @@ class TwinSwarm(private val context: Context? = null, private val seed: Int = 0)
             }.sortedBy { it.dimension },
             meetingNext = pull.entries.filter { it.value > 0 }.sortedByDescending { it.value }.map { it.key.named.name }.distinct().take(4),
             words = made.toList(),
+            lit = lights.values.map { it.shown() }.sortedByDescending { it.reliability },
             channels = words.promoted(),
             held = ZodiacFrame.entries.associate { f ->
                 LetterDimension.of(f) to pieces.getValue(f).flatMap { it.text.toList() }.groupingBy { it }.eachCount()
@@ -465,6 +511,9 @@ class TwinSwarm(private val context: Context? = null, private val seed: Int = 0)
         /** CLOSEST: moments a piece waits for its next letter, and moments a finished title rests before it can come again. */
         const val PATIENCE = 90
         const val REST = 600L
+
+        /** CLOSEST: moments before a lit word loses its next letter. */
+        const val LETTER_LASTS = 30L
         const val KEPT = 12
 
         fun linesOf(gate: Int): String = AstrologyTranslationEngine.booleanInfoForGate(gate).binaryBottomToTop

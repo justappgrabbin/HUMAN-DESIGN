@@ -56,13 +56,15 @@ data class TriggeredHexagram(
     /** Doubled letters in its words. */
     val stutters: Int = 0,
     val joinedBy: HexagramJoin? = null,
+    /** Its swarm finished the title itself, so it is felt in the one plane that made it. */
+    val spelled: Boolean = false,
 ) {
     val glyph: String get() = String(Character.toChars(0x4DC0 + gate - 1))
     val codon: String get() = TwinTriggerEngine.codonFor(gate)
     val aminoAcid: Char get() = TwinTriggerEngine.aminoAcidFor(gate)
 
     /** Three or more dimensions connect, so it is felt. Fewer, and it is only a drift. */
-    val isFelt: Boolean get() = frames.size >= 3
+    val isFelt: Boolean get() = spelled || frames.size >= 3
 }
 
 /** A chain that closed. */
@@ -342,10 +344,11 @@ object TwinTriggerEngine {
         return word.title.gates.fold(start) { s, gate ->
             val hexagram = TriggeredHexagram(
                 gate = gate,
-                changing = word.title.line?.let { line -> word.feltIn.associateWith { setOf(line) } }.orEmpty(),
-                meshes = word.feltIn.associateWith { word.strength },
-                frames = word.feltIn,
-                links = word.feltIn.associateWith { 1.0 },
+                changing = word.title.line?.let { mapOf(word.frame to setOf(it)) }.orEmpty(),
+                meshes = mapOf(word.frame to word.strength),
+                frames = setOf(word.frame),
+                links = mapOf(word.frame to 1.0),
+                spelled = true,
                 stutters = word.title.letters.zipWithNext().count { (a, b) -> a == b },
             )
             land(s, traits, hexagram, nowMs, constants)
@@ -415,7 +418,7 @@ object TwinTriggerEngine {
         }
         for ((frames, gate, share) in reach) for (frame in frames) {
             // Where the hexagram does not mesh with this frame it moves nothing there.
-            // Nor where its words have nowhere to connect, up one, down one or the same.
+            // Nor where its words have nowhere to connect, up one or down one.
             val meshes = (hex.meshes[frame] ?: 0.0) * (hex.links[frame] ?: 0.0)
             if (meshes > 0.0) s = touch(s, traits.frame(frame), frame, gate, hex, force * share * meshes)
         }

@@ -121,3 +121,28 @@ class AutomataMesh {
     /** Hand something across. Null when the two cannot reach each other. The target decides for itself what to do with it. */
     fun route(from: String, to: String): Crossing? = if (compatible(from, to)) channels.recordCrossing(from, to) else null
 }
+
+/**
+ * The tools every agent has from the moment it is made, each at its own gate (Pure Synthia's ato-core/bootstrap.mjs, with
+ * its morph-mir). Everyone is given the same ones. What differs is when a gate is lit.
+ */
+enum class SeedTool(val label: String, val gate: Int) {
+    MESSY("MESSY", 3),
+    KLEIN_ANALOGY("Klein analogy", 4),
+    RESEARCH_BROWSER("Research browser", 11),
+    LANGUAGE_CONTACT("Language contact", 12),
+    CONVERSATION("Conversation", 12),
+    SUCCESS("Success", 14),
+    AUTOLING("AUTOLING", 17),
+    BROWSER_FORM("Browser form", 20),
+    MORPH_MIR("Morph MIR", 24),
+    HISTORICAL_MONTE_CARLO("Historical Monte Carlo", 32),
+    DISEMINER("DISEMINER", 48),
+    AUTONOVEL("AUTONOVEL", 56),
+    ICHING_GRAMMAR("I Ching grammar", 61),
+    GRAMMAR_CODER("Computational grammar coder", 62);
+
+    companion object {
+        fun at(gates: List<Int>): List<SeedTool> = entries.filter { it.gate in gates }
+    }
+}

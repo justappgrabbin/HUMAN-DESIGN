@@ -26,14 +26,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.example.engine.BaseDimension
 import com.example.engine.LetterDimension
+import com.example.engine.LitWord
 import com.example.engine.SwarmView
 import com.example.engine.SwarmWord
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlin.math.roundToInt
 
 /** Where there is no swarm to show. */
 val NoSwarm: StateFlow<SwarmView?> = MutableStateFlow(null)
@@ -61,15 +66,21 @@ fun TwinSwarmPanel(view: SwarmView?, modifier: Modifier = Modifier) {
             } else {
                 Column(Modifier.fillMaxWidth().testTag("twin_swarm_word")) {
                     Text(
-                        word.sound + if (word.feltIn.size >= 3) "!" else "",
+                        word.sound,
                         style = MaterialTheme.typography.headlineMedium,
                         fontWeight = FontWeight.Black,
-                        color = colorOf(word.leading),
+                        color = colorOf(LetterDimension.of(word.frame)),
                     )
-                    Text(word.title.spoken, style = MaterialTheme.typography.titleMedium)
+                    Text(word.title.spoken, style = MaterialTheme.typography.titleMedium, color = colorOf(LetterDimension.of(word.frame)))
                     Text(landed(word), style = MaterialTheme.typography.bodySmall, color = quiet)
                 }
             }
+        }
+
+        if (view.lit.isNotEmpty()) {
+            Text("Lit now", style = MaterialTheme.typography.labelLarge)
+            // What opens a tool comes first; the rest are the freshest.
+            view.lit.sortedByDescending { it.tools.isNotEmpty() }.take(8).forEach { LitRow(it, colorOf(LetterDimension.of(it.frame)), quiet) }
         }
 
         if (view.meetingNext.isNotEmpty()) {
@@ -99,7 +110,15 @@ fun TwinSwarmPanel(view: SwarmView?, modifier: Modifier = Modifier) {
 
         if (view.words.size > 1) {
             Text("Before that", style = MaterialTheme.typography.labelLarge)
-            Text(view.words.drop(1).take(6).joinToString("  ·  ") { it.title.spoken }, style = MaterialTheme.typography.bodySmall)
+            Text(
+                buildAnnotatedString {
+                    view.words.drop(1).take(6).forEachIndexed { i, w ->
+                        if (i > 0) append("  ·  ")
+                        withStyle(SpanStyle(color = colorOf(LetterDimension.of(w.frame)))) { append(w.title.spoken) }
+                    }
+                },
+                style = MaterialTheme.typography.bodySmall,
+            )
         }
         if (view.channels.isNotEmpty()) {
             Text("Became a channel", style = MaterialTheme.typography.labelLarge)
@@ -123,10 +142,35 @@ fun TwinSwarmPanel(view: SwarmView?, modifier: Modifier = Modifier) {
     }
 }
 
+/** The word with the letters it has lost gone faint, what it opens, and how far that can be relied on. */
+@Composable
+private fun LitRow(w: LitWord, color: Color, quiet: Color) {
+    Row(Modifier.fillMaxWidth().testTag("twin_lit_word"), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            buildAnnotatedString {
+                var i = 0
+                w.title.spoken.forEach { c ->
+                    val on = if (c.lowercaseChar() in 'a'..'z') w.lit[i++] else true
+                    withStyle(SpanStyle(color = if (on) color else color.copy(alpha = 0.25f))) { append(c) }
+                }
+            },
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            (w.tools.takeIf { it.isNotEmpty() }?.joinToString(", ", postfix = ": ") { it.label } ?: "Gate ${w.title.gates.joinToString("–")}: ") +
+                if (w.isFull) "full" else "${(w.reliability * 100).roundToInt()}%",
+            style = MaterialTheme.typography.bodySmall,
+            color = quiet,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
 private fun landed(word: SwarmWord): String {
     val gates = word.title.gates.joinToString("–") + (word.title.line?.let { ".$it" } ?: "")
-    val where = word.feltIn.map { LetterDimension.of(it).field }.sorted().joinToString(", ")
-    return "$gates, led by ${word.leading.dimension}, felt in $where" + (word.channelFrom?.let { ", by the channel from $it" } ?: "")
+    return "$gates in ${LetterDimension.of(word.frame).field}, led by ${word.leading.dimension}" + (word.channelFrom?.let { ", by the channel from $it" } ?: "")
 }
 
 /** Green for the Body, blue for the Mind, red for the Ego, yellow for Individuality. Space is all of them, so it takes the text's own. */

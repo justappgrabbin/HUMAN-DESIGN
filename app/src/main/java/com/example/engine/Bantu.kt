@@ -65,8 +65,8 @@ object Bantu {
         }
     }
 
-    /** One up, one down or the same on the ring of five bases: a place to connect. */
-    fun connects(a: Int, b: Int): Boolean = (((b - a) % 5 + 5) % 5).let { it < 2 || it == 4 }
+    /** One up or one down on the ring of five bases: a place to connect. The same base is never one. */
+    fun connects(a: Int, b: Int): Boolean = (((b - a) % 5 + 5) % 5).let { it == 1 || it == 4 }
 
     private fun bits(n: Int) = (0 until 6).joinToString("") { if (n shr it and 1 == 1) "1" else "0" }
 }

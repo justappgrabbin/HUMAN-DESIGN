@@ -14,6 +14,7 @@ import com.example.engine.HexagramJoin
 import com.example.engine.LetterDimension
 import com.example.engine.Named
 import com.example.engine.NamedKind
+import com.example.engine.SeedTool
 import com.example.engine.SwarmWord
 import com.example.engine.TitleLevel
 import com.example.engine.TwinSwarm
@@ -70,7 +71,7 @@ class TwinSwarmTest {
             println("   ${swarm.view().perception}\n   ${swarm.view().growing}\n   next ${swarm.view().meetingNext}")
             assertTrue("${t.sourceInput.name} spelled ${words.size}", words.size in 10..200)
             assertTrue(words.all { isActiveIn(t, it) })
-            assertTrue(words.all { it.strength > 0 && it.frame in it.feltIn })
+            assertTrue(words.all { it.strength > 0 })
         }
     }
 
@@ -108,11 +109,50 @@ class TwinSwarmTest {
     }
 
     @Test
+    fun aWordIsFeltOnlyInThePlaneThatMadeIt() {
+        live(alice, 900).second.forEach { w ->
+            val s = TwinTriggerEngine.matched(TwinTriggerState(), alice, w, w.atMs, ctx)
+            assertTrue((s.nudges.keys + s.held.keys).all { it.frame == w.frame })
+        }
+    }
+
+    @Test
     fun aChannelTitleLandsBothGatesAndTheyJoin() {
-        val channel = listOf(alice, cy, di).firstNotNullOf { t -> live(t, 1500).second.firstOrNull { it.title.level == TitleLevel.CHANNEL }?.let { t to it } }
+        val channel = listOf(alice, cy, di).firstNotNullOf { t -> live(t, 1500).second.firstOrNull { w -> w.title.level == TitleLevel.CHANNEL && w.title.gates.none { TwinTriggerEngine.aminoAcidFor(it) == '*' } }?.let { t to it } }
         val s = TwinTriggerEngine.matched(TwinTriggerState(), channel.first, channel.second, now.toEpochMilli(), ctx)
         assertEquals(channel.second.title.gates, s.openChain.map { it.gate })
         assertTrue(s.openChain[1].joinedBy == HexagramJoin.HARMONY || s.openChain[1].joinedBy == HexagramJoin.RESONANCE)
+    }
+
+    @Test
+    fun aFullWordOpensItsGateAndLosesReliabilityWithItsLetters() {
+        val swarm = TwinSwarm(ctx, 7)
+        swarm.surround(cy, around)
+        val seen = HashMap<Pair<ZodiacFrame, String>, MutableList<Double>>()
+        var steadyLost = false
+        repeat(900) {
+            val fresh = swarm.move(now.toEpochMilli() + it * 2000L)
+            val lit = swarm.view().lit
+            fresh.forEach { w -> assertTrue(lit.single { l -> l.frame == w.frame && l.title.letters == w.title.letters }.isFull) }
+            lit.forEach { l ->
+                assertEquals(l.title.letters.length, l.lit.size)
+                if (l.steady && !l.isFull) steadyLost = true
+                seen.getOrPut(l.frame to l.title.letters) { mutableListOf() } += l.reliability
+            }
+        }
+        assertFalse(steadyLost)
+        assertTrue(seen.values.any { it.last() < 1.0 || it.size < 600 })
+        assertTrue("something wore down a letter at a time", seen.values.any { it.distinct().size >= 4 })
+        // Nothing around it any more to keep a visiting word: what is lit is always active in the chart now.
+        swarm.surround(TwinTraitEngine.fromBirth(cy.sourceInput, ctx), emptyList())
+        val own = TwinTraitEngine.fromBirth(cy.sourceInput, ctx)
+        assertTrue(swarm.view().lit.filter { it.title.level == TitleLevel.GATE }.all { own.frame(it.frame).trait(it.title.gates.single(), 1).own.gate })
+    }
+
+    @Test
+    fun theSeedToolsSitAtTheirGates() {
+        assertEquals(listOf(SeedTool.LANGUAGE_CONTACT, SeedTool.CONVERSATION), SeedTool.at(listOf(12)))
+        assertTrue(SeedTool.at(listOf(1)).isEmpty())
     }
 
     @Test

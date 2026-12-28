@@ -97,8 +97,8 @@ class TwinTriggerEngineTest {
         // The dimensions do not all read a letter the same way.
         assertTrue(letters.any { c -> ZodiacFrame.entries.map { Bantu.readIn(it, c) }.toSet().size > 1 })
         // One up, one down or the same on the ring of five.
-        assertTrue(Bantu.connects(5, 1) && Bantu.connects(1, 5) && Bantu.connects(3, 3) && Bantu.connects(2, 3))
-        assertTrue(!Bantu.connects(1, 3) && !Bantu.connects(5, 2))
+        assertTrue(Bantu.connects(5, 1) && Bantu.connects(1, 5) && Bantu.connects(2, 3))
+        assertTrue(!Bantu.connects(1, 3) && !Bantu.connects(5, 2) && (1..5).none { Bantu.connects(it, it) })
     }
 
     @Test
