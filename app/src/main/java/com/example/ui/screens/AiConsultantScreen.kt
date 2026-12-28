@@ -116,6 +116,10 @@ fun AiConsultantScreen(
     atlasState: AtlasUiState? = null,
     onToggleDigitalTwin: (Boolean, String, ZodiacFrame) -> Unit = { _, _, _ -> },
     onDispatchSwarmProposal: (String, String, Boolean) -> Unit = { _, _, _ -> },
+    onTwinHears: (String) -> Unit = {},
+    onTwinBack: () -> Unit = {},
+    onTwinWear: (String, String) -> Unit = { _, _ -> },
+    onTwinLookBack: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -191,6 +195,10 @@ fun AiConsultantScreen(
                     state = atlasState,
                     onToggleTwin = onToggleDigitalTwin,
                     onDispatchSwarmProposal = onDispatchSwarmProposal,
+                    onTwinHears = onTwinHears,
+                    onTwinBack = onTwinBack,
+                    onTwinWear = onTwinWear,
+                    onTwinLookBack = onTwinLookBack,
                 )
             }
 

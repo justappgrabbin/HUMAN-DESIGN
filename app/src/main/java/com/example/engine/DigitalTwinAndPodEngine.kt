@@ -58,6 +58,10 @@ data class DigitalTwinAgent(
     val lastUpdatedMs: Long = System.currentTimeMillis(),
     /** Human Design traits from the owner's chart. Null only until that chart has been calculated. */
     val traits: TwinTraits? = null,
+    /** What letters have done to it so far. The traits themselves are never changed by this. */
+    val triggers: TwinTriggerState = TwinTriggerState(),
+    /** How it looks. Null until a character is made for it. */
+    val character: TwinCharacter? = null,
 )
 
 data class TwinSwarmProposal(

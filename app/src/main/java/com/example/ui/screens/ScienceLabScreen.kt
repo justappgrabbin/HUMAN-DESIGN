@@ -154,6 +154,10 @@ fun ScienceLabScreen(
     onShareVaultToCircle: (MyLifeVaultEntry) -> Unit = {},
     onToggleDigitalTwin: (Boolean, String, ZodiacFrame) -> Unit = { _, _, _ -> },
     onDispatchSwarmProposal: (String, String, Boolean) -> Unit = { _, _, _ -> },
+    onTwinHears: (String) -> Unit = {},
+    onTwinBack: () -> Unit = {},
+    onTwinWear: (String, String) -> Unit = { _, _ -> },
+    onTwinLookBack: () -> Unit = {},
     onImportStudyUri: (Uri) -> Unit = {},
     onAddStudyNote: (String, String) -> Unit = { _, _ -> },
     onToggleStudyDoc: (String, Boolean) -> Unit = { _, _ -> },
@@ -251,6 +255,10 @@ fun ScienceLabScreen(
                                 state = state,
                                 onToggleTwin = onToggleDigitalTwin,
                                 onDispatchSwarmProposal = onDispatchSwarmProposal,
+                                onTwinHears = onTwinHears,
+                                onTwinBack = onTwinBack,
+                                onTwinWear = onTwinWear,
+                                onTwinLookBack = onTwinLookBack,
                             )
                         }
                     }

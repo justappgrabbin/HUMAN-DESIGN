@@ -34,6 +34,7 @@ import com.example.engine.LineFixingState
 import com.example.engine.TraitLevel
 import com.example.engine.TwinTrait
 import com.example.engine.TwinTraits
+import com.example.engine.TwinTriggerState
 import com.example.engine.ZodiacFrame
 import kotlin.math.PI
 import kotlin.math.cos
@@ -46,6 +47,7 @@ import kotlin.math.sin
 fun TwinTraitsPanel(
     traits: TwinTraits,
     initialFrame: ZodiacFrame,
+    triggers: TwinTriggerState = TwinTriggerState(),
     modifier: Modifier = Modifier,
 ) {
     var frame by rememberSaveable { mutableStateOf(initialFrame) }
@@ -86,7 +88,7 @@ fun TwinTraitsPanel(
                 shown.traits.forEachIndexed { i, t ->
                     val a = 2.0 * PI * i / shown.traits.size - PI / 2
                     val dir = Offset(cos(a).toFloat(), sin(a).toFloat())
-                    val reach = inner + (outer - inner) * (0.08f + 0.92f * t.strength.toFloat())
+                    val reach = inner + (outer - inner) * (0.08f + 0.92f * triggers.strengthOf(frame, t).toFloat())
                     drawLine(
                         color = if (t.now.total == 0) track else colorOf(t),
                         start = center + dir * inner,
@@ -104,17 +106,17 @@ fun TwinTraitsPanel(
         }
 
         Text("Its own", style = MaterialTheme.typography.labelLarge)
-        shown.carried.forEach { TraitSlider(it, colorOf(it), track) }
+        shown.carried.forEach { TraitSlider(it, triggers.strengthOf(frame, it), colorOf(it), track) }
         if (shown.visiting.isNotEmpty()) {
             Text("Woken by today's sky", style = MaterialTheme.typography.labelLarge)
-            shown.visiting.forEach { TraitSlider(it, colorOf(it), track) }
+            shown.visiting.forEach { TraitSlider(it, triggers.strengthOf(frame, it), colorOf(it), track) }
         }
     }
 }
 
 /** Middle is neutral, right is the exalted pole, left the detriment pole. A line fixed by neither or both fills both ways. */
 @Composable
-private fun TraitSlider(trait: TwinTrait, color: Color, track: Color) {
+private fun TraitSlider(trait: TwinTrait, strength: Double, color: Color, track: Color) {
     Row(
         Modifier.fillMaxWidth().testTag("twin_trait_${trait.gateLine}"),
         verticalAlignment = Alignment.CenterVertically,
@@ -130,7 +132,7 @@ private fun TraitSlider(trait: TwinTrait, color: Color, track: Color) {
         )
         Canvas(Modifier.width(84.dp).height(8.dp).background(track, MaterialTheme.shapes.small)) {
             val half = size.width / 2f
-            val reach = half * trait.strength.toFloat()
+            val reach = half * strength.toFloat()
             val left = if (trait.lean > 0) half else half - reach
             val right = if (trait.lean < 0) half else half + reach
             drawRect(color, Offset(left, 0f), Size(right - left, size.height))

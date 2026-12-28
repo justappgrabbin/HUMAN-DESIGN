@@ -11,6 +11,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -277,6 +278,17 @@ class AppLaunchCrashTest {
         }
         composeRule.onNodeWithTag("twin_frame_siderealFagan").performScrollTo().performClick()
         composeRule.waitForIdle()
+        // Letters reach the twin, land as situations, and can be taken back.
+        composeRule.onNodeWithTag("twin_say_input").performScrollTo()
+            .performTextReplacement("acegik acegik bdfhjl and I am proud of the revolution")
+        composeRule.onNodeWithTag("twin_say_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("twin_hexagram_counts").assertExists()
+        assertTrue(composeRule.onAllNodesWithTag("twin_situation").fetchSemanticsNodes().isNotEmpty())
+        composeRule.onNodeWithTag("twin_back_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("twin_hexagram_counts").assertDoesNotExist()
+        composeRule.onNodeWithTag("twin_character_open").performScrollTo().assertExists()
 
         selectDropdownOption("science_mode_dropdown", "science_tab_matter_lab")
         selectDropdownOption("matter_sheet_size_dropdown", "matter_size_48")

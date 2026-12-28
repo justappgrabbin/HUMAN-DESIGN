@@ -556,6 +556,10 @@ private fun HumanDesignWorkspace(
                         onShareVaultToCircle = mainViewModel::shareMyLifeEntryToCircle,
                         onToggleDigitalTwin = mainViewModel::toggleDigitalTwin,
                         onDispatchSwarmProposal = mainViewModel::dispatchSwarmProposal,
+                        onTwinHears = mainViewModel::twinHears,
+                        onTwinBack = mainViewModel::twinGoesBack,
+                        onTwinWear = mainViewModel::twinWears,
+                        onTwinLookBack = mainViewModel::twinLookGoesBack,
                         onImportStudyUri = aiViewModel::importStudyDocument,
                         onAddStudyNote = aiViewModel::addStudyNote,
                         onToggleStudyDoc = aiViewModel::toggleStudyDoc,
@@ -591,6 +595,10 @@ private fun HumanDesignWorkspace(
                         atlasState = atlasState,
                         onToggleDigitalTwin = mainViewModel::toggleDigitalTwin,
                         onDispatchSwarmProposal = mainViewModel::dispatchSwarmProposal,
+                        onTwinHears = mainViewModel::twinHears,
+                        onTwinBack = mainViewModel::twinGoesBack,
+                        onTwinWear = mainViewModel::twinWears,
+                        onTwinLookBack = mainViewModel::twinLookGoesBack,
                     )
                 }
             }

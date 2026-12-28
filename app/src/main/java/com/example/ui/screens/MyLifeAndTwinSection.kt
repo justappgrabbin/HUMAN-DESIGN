@@ -44,7 +44,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.engine.ZodiacFrame
 import com.example.firebase.MyLifeVaultEntry
+import com.example.ui.components.TwinCharacterCard
 import com.example.ui.components.TwinTraitsPanel
+import com.example.ui.components.TwinTriggersPanel
 import com.example.ui.viewmodel.AtlasUiState
 
 private val VAULT_LAYERS = listOf(
@@ -226,6 +228,10 @@ fun DigitalTwinArchitectureSection(
     onToggleTwin: (enabled: Boolean, name: String, frameFocus: ZodiacFrame) -> Unit,
     onDispatchSwarmProposal: (targetAddressUri: String, intent: String, requiresHumanApproval: Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    onTwinHears: (String) -> Unit = {},
+    onTwinBack: () -> Unit = {},
+    onTwinWear: (lookJson: String, pictureBase64: String) -> Unit = { _, _ -> },
+    onTwinLookBack: () -> Unit = {},
 ) {
     val twin = state.digitalTwinAgent
     var twinName by rememberSaveable(twin.name) { mutableStateOf(twin.name) }
@@ -261,7 +267,24 @@ fun DigitalTwinArchitectureSection(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
-            twin.traits?.let { TwinTraitsPanel(traits = it, initialFrame = twin.activeFrameFocus) }
+            TwinCharacterCard(
+                character = twin.character,
+                canGoBack = state.twinLookCanGoBack,
+                onWear = onTwinWear,
+                onBack = onTwinLookBack,
+            )
+
+            twin.traits?.let {
+                TwinTraitsPanel(traits = it, initialFrame = twin.activeFrameFocus, triggers = twin.triggers)
+                TwinTriggersPanel(
+                    traits = it,
+                    triggers = twin.triggers,
+                    frame = twin.activeFrameFocus,
+                    canGoBack = state.twinCanGoBack,
+                    onSay = onTwinHears,
+                    onBack = onTwinBack,
+                )
+            }
 
             OutlinedTextField(
                 value = twinName,

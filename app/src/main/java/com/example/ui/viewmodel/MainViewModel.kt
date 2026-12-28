@@ -24,8 +24,12 @@ import com.example.engine.SecondaryProgressionResult
 import com.example.engine.SensitivityAnalyzer
 import com.example.engine.SensitivityReport
 import com.example.engine.TransitOverlayResult
+import com.example.engine.TwinCharacter
+import com.example.engine.TwinCharacterStore
 import com.example.engine.TwinSwarmProposal
 import com.example.engine.TwinTraitEngine
+import com.example.engine.TwinTriggerEngine
+import com.example.engine.TwinTriggerState
 import com.example.engine.ZodiacFrame
 import com.example.firebase.ClaimOutcomeStatus
 import com.example.firebase.ClaimTrial
@@ -175,6 +179,8 @@ data class AtlasUiState(
         enabled = false,
     ),
     val swarmProposalHistory: List<TwinSwarmProposal> = emptyList(),
+    val twinCanGoBack: Boolean = false,
+    val twinLookCanGoBack: Boolean = false,
     val snackbarMessage: String? = null,
 ) {
     val activeFrameChart: CalculatedChart?
@@ -221,8 +227,12 @@ class MainViewModel(
     private var recomputeJob: Job? = null
     private var twinTraitsJob: Job? = null
     private var twinTraitsInput: BirthInput? = null
+    private val twinCharacterStore = TwinCharacterStore(appContext, userId)
+    private val twinPast = ArrayDeque<TwinTriggerState>()
+    private val twinTriggerPrefs by lazy { appContext.getSharedPreferences("twin_triggers", Context.MODE_PRIVATE) }
 
     init {
+        viewModelScope.launch { showTwinCharacter { twinCharacterStore.read() } }
         observeUserCharts()
         observeActiveChartChildren()
         observeResonanceNetwork()
@@ -315,14 +325,26 @@ class MainViewModel(
         twinTraitsInput = input
         twinTraitsJob?.cancel()
         // Never leave the previous person's traits on the twin while the new ones are worked out.
-        _uiState.update { it.copy(digitalTwinAgent = it.digitalTwinAgent.copy(traits = null)) }
+        twinPast.clear()
+        val before = TwinTriggerEngine.fromJson(input?.let { twinTriggerPrefs.getString(twinTriggerKey(it), null) })
+        _uiState.update {
+            it.copy(digitalTwinAgent = it.digitalTwinAgent.copy(traits = null, triggers = before), twinCanGoBack = false)
+        }
         if (input == null) return
         twinTraitsJob = viewModelScope.launch {
             try {
                 val own = withContext(Dispatchers.Default) { TwinTraitEngine.fromBirth(input, appContext) }
                 while (true) {
                     val live = withContext(Dispatchers.Default) { TwinTraitEngine.underSky(own, context = appContext) }
-                    _uiState.update { it.copy(digitalTwinAgent = it.digitalTwinAgent.copy(traits = live)) }
+                    _uiState.update {
+                        val twin = it.digitalTwinAgent
+                        it.copy(
+                            digitalTwinAgent = twin.copy(
+                                traits = live,
+                                triggers = TwinTriggerEngine.rest(twin.triggers, System.currentTimeMillis()),
+                            ),
+                        )
+                    }
                     delay(TWIN_SKY_REFRESH_MS)
                 }
             } catch (e: CancellationException) {
@@ -331,6 +353,51 @@ class MainViewModel(
                 _uiState.update { it.copy(snackbarMessage = e.localizedMessage ?: "Unable to give the twin its traits.") }
             }
         }
+    }
+
+    private fun twinTriggerKey(input: BirthInput) = "$userId/${input.toString().hashCode()}"
+
+    /** Something said to the twin, or written while it is switched on. Its letters do the rest. */
+    fun twinHears(text: String) {
+        val twin = _uiState.value.digitalTwinAgent
+        val traits = twin.traits ?: return
+        if (text.none { it.isLetter() }) return
+        val after = TwinTriggerEngine.trigger(twin.triggers, traits, text, System.currentTimeMillis(), appContext)
+        twinPast.addLast(twin.triggers)
+        if (twinPast.size > TWIN_STEPS_BACK) twinPast.removeFirst()
+        keepTwinTriggers(after)
+    }
+
+    /** The character made in the station goes on the twin. */
+    fun twinWears(lookJson: String, pictureBase64: String) {
+        viewModelScope.launch { showTwinCharacter { twinCharacterStore.wear(lookJson, pictureBase64) } }
+    }
+
+    fun twinLookGoesBack() {
+        viewModelScope.launch { showTwinCharacter { twinCharacterStore.goBack() } }
+    }
+
+    private suspend fun showTwinCharacter(change: () -> TwinCharacter?) {
+        try {
+            val (character, back) = withContext(Dispatchers.IO) { change() to twinCharacterStore.canGoBack }
+            _uiState.update { it.copy(digitalTwinAgent = it.digitalTwinAgent.copy(character = character), twinLookCanGoBack = back) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            _uiState.update { it.copy(snackbarMessage = "That character could not be saved.") }
+        }
+    }
+
+    /** Take back the last thing that reached the twin, one at a time. */
+    fun twinGoesBack() {
+        keepTwinTriggers(twinPast.removeLastOrNull() ?: return)
+    }
+
+    private fun keepTwinTriggers(triggers: TwinTriggerState) {
+        _uiState.update {
+            it.copy(digitalTwinAgent = it.digitalTwinAgent.copy(triggers = triggers), twinCanGoBack = twinPast.isNotEmpty())
+        }
+        twinTraitsInput?.let { twinTriggerPrefs.edit().putString(twinTriggerKey(it), TwinTriggerEngine.toJson(triggers)).apply() }
     }
 
     private fun observeActiveChartChildren() {
@@ -1117,7 +1184,11 @@ class MainViewModel(
         }
         viewModelScope.launch {
             repo.upsertMyLifeVaultEntry(entry)
-                .onSuccess { _uiState.update { it.copy(snackbarMessage = "Saved to private My Life Vault.") } }
+                .onSuccess {
+                    // Only a twin that is switched on reads along, and it keeps the lines it made, never the words.
+                    if (_uiState.value.digitalTwinAgent.enabled) twinHears("${entry.title}\n${entry.content}")
+                    _uiState.update { it.copy(snackbarMessage = "Saved to private My Life Vault.") }
+                }
                 .onFailure { err -> _uiState.update { it.copy(snackbarMessage = err.localizedMessage ?: "Vault save failed.") } }
         }
     }
@@ -1331,6 +1402,9 @@ class MainViewModel(
 
     companion object {
         private const val SAMPLE_CHART_NAME = "Default Sample Chart"
+
+        /** How many things said to the twin can be taken back, one at a time. */
+        private const val TWIN_STEPS_BACK = 20
 
         /** The Moon, the fastest body, crosses a line in a little under two hours. */
         private const val TWIN_SKY_REFRESH_MS = 30L * 60L * 1000L
