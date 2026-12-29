@@ -71,7 +71,7 @@ class TwinSwarmTest {
             println("== ${t.sourceInput.name}: ${words.size} words in 30 minutes: ${words.take(14).map { "${it.sound} ${it.title.spoken}" }}")
             println("   ${swarm.view().perception}\n   ${swarm.view().growing}\n   next ${swarm.view().meetingNext}")
             // How many depends on who it is and what is near: a letter that meshes with nothing within reach is never picked up.
-            assertTrue("${t.sourceInput.name} spelled ${words.size}", words.size in 3..200)
+            assertTrue("${t.sourceInput.name} spelled ${words.size}", words.size in 3..400)
             assertTrue(words.all { isActiveIn(t, it) })
             assertTrue(words.all { it.strength > 0 })
         }
@@ -196,24 +196,46 @@ class TwinSwarmTest {
     }
 
     @Test
-    fun thereAreTwentySixLettersAndNoneGoesPastAnArmsLength() {
+    fun eachOfTheFourChartsCarriesTwentySixWordsAndTheirLettersGoTheWayOfTheirDimension() {
         val swarm = TwinSwarm(ctx, 7)
         swarm.surround(alice, around)
-        val paths = HashMap<Char, MutableList<Pair<Double, Double>>>()
+        val view = swarm.view()
+        assertEquals(104, view.moving)
+        assertEquals(4, view.carried.size)
+        view.carried.forEach { (d, words) ->
+            println("$d ${words.size}: ${words.map { it.title }}")
+            assertEquals((0..25).toList(), words.map { it.placement })
+            words.forEach { w ->
+                assertEquals(d, LetterDimension.of(w.frame))
+                val chart = alice.frame(w.frame).chart
+                val sits = (chart.personalityActivations + chart.designActivations)[w.placement]
+                assertEquals(sits.gate to sits.line, w.gate to w.line)
+                assertEquals(alice.frame(w.frame).trait(w.gate, w.line).title.substringBefore(" - "), w.title)
+                assertTrue(w.letters.length >= 2)
+            }
+        }
+        val up = HashMap<BaseDimension, Double>()
+        val across = HashMap<BaseDimension, Double>()
+        var before = swarm.whereabouts()
+        val started = System.nanoTime()
         repeat(400) { i ->
             swarm.move(now.toEpochMilli() + i * 2000L)
             val at = swarm.whereabouts()
-            assertEquals(('a'..'z').toSet(), at.keys)
-            at.forEach { (c, xy) ->
-                assertTrue(kotlin.math.hypot(xy.first, xy.second) <= 1.0 + 1e-9)
-                paths.getOrPut(c) { mutableListOf() } += xy
+            assertEquals(104, at.size)
+            at.forEach { (w, letters) ->
+                assertEquals(w.letters.length, letters.size)
+                letters.zip(before.getValue(w)).forEach { (n, o) ->
+                    assertTrue(kotlin.math.hypot(n.first, n.second) <= 1.0 + 1e-9)
+                    val d = LetterDimension.of(w.frame)
+                    across.merge(d, kotlin.math.abs(n.first - o.first), Double::plus)
+                    up.merge(d, kotlin.math.abs(n.second - o.second), Double::plus)
+                }
             }
+            before = at
         }
-        assertEquals(26, swarm.view().moving)
-        fun span(c: Char, of: (Pair<Double, Double>) -> Double) = paths.getValue(c).zipWithNext { a, b -> kotlin.math.abs(of(b) - of(a)) }.sum()
-        // I is Movement and goes up; E is Being and goes across.
-        assertTrue(span('i') { it.second } > span('i') { it.first })
-        assertTrue(span('e') { it.first } > span('e') { it.second })
+        println("letters ${before.values.sumOf { it.size }}, ${(System.nanoTime() - started) / 400 / 1_000_000.0} ms a moment")
+        assertTrue(up.getValue(BaseDimension.MOVEMENT) > across.getValue(BaseDimension.MOVEMENT))
+        assertTrue(across.getValue(BaseDimension.BEING) > up.getValue(BaseDimension.BEING))
     }
 
     @Test

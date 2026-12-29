@@ -148,6 +148,16 @@ fun TwinSwarmPanel(view: SwarmView?, modifier: Modifier = Modifier) {
             Switch(letters, { letters = it }, Modifier.testTag("twin_swarm_letters_switch"))
         }
         if (letters) {
+            view.carried.forEach { (d, words) ->
+                Text(
+                    "${d.dimension} carries ${words.size} words: " + words.joinToString(", ") { it.title },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colorOf(d),
+                    modifier = Modifier.testTag("twin_swarm_carried_${d.dimension}"),
+                )
+            }
+        }
+        if (letters) {
             view.held.toSortedMap().forEach { (d, counts) ->
                 Text(
                     "${d.field}: " + if (counts.isEmpty()) "none held" else counts.joinToString("  ") { "${it.letter}×${it.count}" },
