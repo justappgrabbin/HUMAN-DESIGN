@@ -416,9 +416,10 @@ class MainViewModel(
 
     /**
      * One moment of the swarm round the twin. It moves while the twin is switched on and the app is open. [places] are
-     * the parts of the app by name, and the first is the one the person is in.
+     * the parts of the app by name, and the first is the one the person is in. [things] are what has a name on the screen
+     * there now, down to the decorations, all of it within reach.
      */
-    suspend fun twinSwarmMoves(places: List<String>) = twinSwarmTurn.withLock {
+    suspend fun twinSwarmMoves(places: List<String>, things: List<String> = emptyList()) = twinSwarmTurn.withLock {
         val state = _uiState.value
         val input = twinTraitsInput
         val traits = state.digitalTwinAgent.traits?.takeIf { state.digitalTwinAgent.enabled && input != null } ?: run {
@@ -429,15 +430,17 @@ class MainViewModel(
         val near = places.mapIndexed { i, name -> Named(name, NamedKind.PLACE, i == 0) } +
             others.map { Named(it.name, NamedKind.PERSON, it.id == state.twinWithChartId) } +
             state.myPods.map { Named(it.name, NamedKind.THING, false) }
+        val known = near.map { it.name }.toSet()
+        val reached = near + things.distinct().filter { it !in known }.map { Named(it, NamedKind.THING, true) }
         val now = System.currentTimeMillis()
         val key = "swarm/${twinTriggerKey(input!!)}"
         val (after, view) = withContext(Dispatchers.Default) {
             val swarm = twinSwarm?.takeIf { twinSwarmOf == input } ?: TwinSwarm(appContext, input.hashCode()).also {
-                it.remember(twinTriggerPrefs.getString(key, null))
+                it.remember(twinTriggerPrefs.getString(key, null), traits)
                 twinSwarm = it
                 twinSwarmOf = input
             }
-            swarm.surround(traits, near)
+            swarm.surround(traits, reached)
             val words = swarm.move(now)
             if (words.isNotEmpty()) twinTriggerPrefs.edit().putString(key, swarm.toJson()).apply()
             words.fold(state.digitalTwinAgent.triggers) { s, w -> TwinTriggerEngine.matched(s, traits, w, now, appContext) } to swarm.view()

@@ -56,6 +56,14 @@ fun TwinSwarmPanel(view: SwarmView?, modifier: Modifier = Modifier) {
             return@Column
         }
 
+        val lead = view.leading
+        Text(
+            if (lead == null) "Waiting for the first capital here." else "${lead.dimension.dimension} leads: ${lead.letter.uppercase()} from ${lead.cameFrom}",
+            style = MaterialTheme.typography.labelLarge,
+            color = lead?.let { colorOf(it.dimension) } ?: quiet,
+            modifier = Modifier.testTag("twin_swarm_leading"),
+        )
+
         AnimatedContent(
             targetState = view.words.firstOrNull(),
             transitionSpec = { (scaleIn(initialScale = 0.6f) + fadeIn()) togetherWith fadeOut() },
@@ -119,6 +127,16 @@ fun TwinSwarmPanel(view: SwarmView?, modifier: Modifier = Modifier) {
                 },
                 style = MaterialTheme.typography.bodySmall,
             )
+        }
+        if (view.walked.isNotEmpty()) {
+            Text("Where it connected", style = MaterialTheme.typography.labelLarge)
+            view.walked.take(4).forEach { w ->
+                Text(
+                    "${w.word} in ${w.place}, from ${w.cameFrom.distinct().joinToString(", ")}",
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.testTag("twin_swarm_walked"),
+                )
+            }
         }
         if (view.channels.isNotEmpty()) {
             Text("Became a channel", style = MaterialTheme.typography.labelLarge)

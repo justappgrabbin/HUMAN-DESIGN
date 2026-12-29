@@ -46,7 +46,8 @@ class TwinSwarmTest {
     private val alice by lazy { twin("Alice", "1990-06-15", "14:30") }
     private val cy by lazy { twin("Cy", "1983-02-20", "06:10") }
     private val di by lazy { twin("Di", "2001-11-03", "22:45") }
-    private val around = listOf("Sage", "Home", "Chart", "Network", "Lab").mapIndexed { i, n -> Named(n, NamedKind.PLACE, i == 0) }
+    private val around = listOf("Sage", "Home", "Chart", "Network", "Lab").mapIndexed { i, n -> Named(n, NamedKind.PLACE, i == 0) } +
+        listOf("Discover people", "My life vault", "Bodygraph wheel", "Quick capture", "Golden flower").map { Named(it, NamedKind.THING, true) }
 
     private fun live(t: TwinTraits, steps: Int, near: List<Named> = around, swarm: TwinSwarm = TwinSwarm(ctx, 7)): Pair<TwinSwarm, List<SwarmWord>> {
         swarm.surround(t, near)
@@ -69,7 +70,8 @@ class TwinSwarmTest {
             val (swarm, words) = live(t, 900)
             println("== ${t.sourceInput.name}: ${words.size} words in 30 minutes: ${words.take(14).map { "${it.sound} ${it.title.spoken}" }}")
             println("   ${swarm.view().perception}\n   ${swarm.view().growing}\n   next ${swarm.view().meetingNext}")
-            assertTrue("${t.sourceInput.name} spelled ${words.size}", words.size in 10..200)
+            // How many depends on who it is and what is near: a letter that meshes with nothing within reach is never picked up.
+            assertTrue("${t.sourceInput.name} spelled ${words.size}", words.size in 3..200)
             assertTrue(words.all { isActiveIn(t, it) })
             assertTrue(words.all { it.strength > 0 })
         }
@@ -190,6 +192,94 @@ class TwinSwarmTest {
         assertEquals(swarm.toJson(), again.toJson())
         assertEquals(swarm.view().channels, again.view().channels)
         TwinSwarm(ctx).remember("not json")
-        assertEquals(ZodiacFrame.entries.size, swarm.view().held.size)
+        assertEquals(BaseDimension.entries.toSet(), swarm.view().held.keys)
+    }
+
+    @Test
+    fun thereAreTwentySixLettersAndNoneGoesPastAnArmsLength() {
+        val swarm = TwinSwarm(ctx, 7)
+        swarm.surround(alice, around)
+        val paths = HashMap<Char, MutableList<Pair<Double, Double>>>()
+        repeat(400) { i ->
+            swarm.move(now.toEpochMilli() + i * 2000L)
+            val at = swarm.whereabouts()
+            assertEquals(('a'..'z').toSet(), at.keys)
+            at.forEach { (c, xy) ->
+                assertTrue(kotlin.math.hypot(xy.first, xy.second) <= 1.0 + 1e-9)
+                paths.getOrPut(c) { mutableListOf() } += xy
+            }
+        }
+        assertEquals(26, swarm.view().moving)
+        fun span(c: Char, of: (Pair<Double, Double>) -> Double) = paths.getValue(c).zipWithNext { a, b -> kotlin.math.abs(of(b) - of(a)) }.sum()
+        // I is Movement and goes up; E is Being and goes across.
+        assertTrue(span('i') { it.second } > span('i') { it.first })
+        assertTrue(span('e') { it.first } > span('e') { it.second })
+    }
+
+    @Test
+    fun onlyWhatIsWithinReachIsPickedUp() {
+        val far = around.map { it.copy(here = false) }
+        val (swarm, _) = live(alice, 900, near = far)
+        val names = far.map { it.name }.toSet()
+        assertTrue(swarm.view().walked.flatMap { it.cameFrom }.none { it in names })
+        // A decoration within reach is picked up like anything else.
+        val (near, _) = live(alice, 1500)
+        assertTrue(near.view().walked.toString(), near.connections().isNotEmpty())
+        assertTrue(live(alice, 1500).second.isNotEmpty())
+        assertTrue(near.view().walked.flatMap { it.cameFrom }.any { n -> around.any { it.kind == NamedKind.THING && it.name == n } })
+    }
+
+    @Test
+    fun theFirstCapitalLeadsAndEverythingShiftsToIt() {
+        val led = HashSet<BaseDimension>()
+        for (t in listOf(alice, cy, di)) for (thing in listOf("Iris", "Aster", "Ember", "Orchid", "Umbra")) {
+            val swarm = TwinSwarm(ctx, 7)
+            // Nothing else is within reach, so its capital is the only one besides the planets touching the twin.
+            swarm.surround(t, listOf(Named(thing, NamedKind.PLACE, true)))
+            assertNull(swarm.view().leading)
+            repeat(900) { i ->
+                val before = swarm.view().leading
+                val words = swarm.move(now.toEpochMilli() + i * 2000L)
+                val lead = swarm.view().leading
+                if (before != null) assertEquals(before, lead)
+                if (words.isNotEmpty()) assertNotNull(lead)
+                words.forEach { w ->
+                    assertEquals(lead!!.dimension, w.leading)
+                    // Where Space leads any of the four can be made; otherwise only the one that leads.
+                    if (lead.dimension != BaseDimension.SPACE) assertEquals(lead.dimension, LetterDimension.of(w.frame))
+                }
+            }
+            swarm.view().leading?.let {
+                assertEquals(it.cameFrom.first().lowercaseChar(), it.letter)
+                assertEquals(LetterDimension.of(it.letter), it.dimension)
+                led += it.dimension
+            }
+            // Somewhere new, the first capital there leads.
+            swarm.surround(t, listOf(Named("Sage", NamedKind.PLACE, true)))
+            assertNull(swarm.view().leading)
+        }
+        println("led: $led")
+        assertTrue("$led", led.size >= 3)
+    }
+
+    @Test
+    fun theWalkIsKeptAndIsThePersonsOwn() {
+        val (a, words) = live(alice, 1500)
+        val (c, _) = live(cy, 1500)
+        assertTrue(a.connections().all { it.place == "Sage" })
+        assertEquals(a.connections().map { it.first }, (1..a.connections().size).toList())
+        assertNotEquals(a.connections(), c.connections())
+        val last = a.view().walked.first()
+        assertEquals(words.last().title.spoken, last.word)
+        assertEquals(words.last().title.letters.length, last.cameFrom.size)
+        // Each letter came from something whose name holds it.
+        words.last().title.letters.toList().zip(last.cameFrom).forEach { (l, from) -> assertTrue("$l from $from", l in from.lowercase()) }
+        // The same person walking somewhere else is not the same walk.
+        val elsewhere = live(alice, 1500, near = listOf(Named("Home", NamedKind.PLACE, true)) + around.filter { it.kind == NamedKind.THING }).first
+        assertNotEquals(a.connections(), elsewhere.connections())
+        // It is still there after closing, and goes on from where it was.
+        val again = TwinSwarm(ctx, 7).apply { remember(a.toJson(), alice); surround(alice, around) }
+        assertEquals(a.connections(), again.connections())
+        assertEquals(a.view().walked, again.view().walked)
     }
 }

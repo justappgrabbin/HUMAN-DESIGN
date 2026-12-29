@@ -1,5 +1,6 @@
 package com.example
 
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasTestTag
@@ -308,6 +309,9 @@ class AppLaunchCrashTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("twin_swarm_ticker").performScrollTo().assertExists()
         composeRule.onNodeWithTag("twin_swarm_word").assertExists()
+        // Something on this screen or in the sky gave it its first capital, and it says where it connected.
+        composeRule.onNodeWithTag("twin_swarm_leading").assertTextContains("leads", substring = true)
+        assertTrue(composeRule.onAllNodesWithTag("twin_swarm_walked").fetchSemanticsNodes().isNotEmpty())
         composeRule.onNodeWithTag("twin_swarm_letters_Being").assertDoesNotExist()
         composeRule.onNodeWithTag("twin_swarm_letters_switch").performScrollTo().performClick()
         composeRule.waitForIdle()
@@ -317,6 +321,7 @@ class AppLaunchCrashTest {
         composeRule.onNodeWithTag("twin_swarm_ticker").assertDoesNotExist()
         composeRule.mainClock.advanceTimeBy(10_000) // let the "paused" notice go before pressing what is under it
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("indiverse_panel").performScrollTo().assertExists()
         // The agent page is the whole one, kept in the app's own files and not trimmed.
         val agentPage = java.io.File("src/main/assets/agent/index.html")
         assertTrue(agentPage.length() > 25_000_000L)

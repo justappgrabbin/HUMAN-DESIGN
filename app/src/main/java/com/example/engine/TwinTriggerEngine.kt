@@ -167,6 +167,12 @@ object TwinTriggerEngine {
     }
     private val gateOf: Map<String, Int> by lazy { bitsOf.entries.associate { (g, b) -> b to g } }
 
+    /** The six lines of a gate, bottom first. */
+    fun linesOfGate(gate: Int): String = bitsOf.getValue(gate)
+
+    /** The gate six lines make, bottom first. */
+    fun gateOfLines(lines: String): Int = gateOf.getValue(lines)
+
     fun gateForLines(lines: List<Boolean>): Int = gateOf.getValue(lines.joinToString("") { if (it) "1" else "0" })
 
     /**

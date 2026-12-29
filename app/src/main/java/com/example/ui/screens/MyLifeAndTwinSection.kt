@@ -44,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.engine.ZodiacFrame
 import com.example.firebase.MyLifeVaultEntry
+import com.example.ui.components.IndiversePanel
 import com.example.ui.components.TwinAgentCard
 import com.example.ui.components.TwinCharacterCard
 import com.example.engine.SwarmView
@@ -299,6 +300,7 @@ fun DigitalTwinArchitectureSection(
                 )
                 val swarm by swarmView.collectAsStateWithLifecycle()
                 TwinSwarmPanel(swarm)
+                IndiversePanel(host = it, charts = charts)
                 TwinTriggersPanel(
                     traits = it,
                     triggers = twin.triggers,

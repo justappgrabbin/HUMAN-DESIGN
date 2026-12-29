@@ -64,6 +64,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -72,6 +73,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.ui.components.namedOnScreen
 import com.example.firebase.AiRepository
 import com.example.firebase.AuthGateScreen
 import com.example.firebase.FirestoreHumanDesignStore
@@ -279,11 +281,12 @@ private fun HumanDesignWorkspace(
     val twinPlaces = listOf(activeTab) + (TopDestination.entries - activeTab)
     val twinPlaceNames = twinPlaces.map { stringResource(it.labelRes) }
     val twinIsOn = atlasState.digitalTwinAgent.enabled && atlasState.digitalTwinAgent.traits != null
+    val screen = LocalView.current
     val lifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(twinIsOn, twinPlaceNames, lifecycleOwner) {
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
             do {
-                mainViewModel.twinSwarmMoves(twinPlaceNames)
+                mainViewModel.twinSwarmMoves(twinPlaceNames, if (twinIsOn) namedOnScreen(screen) else emptyList())
                 delay(TWIN_SWARM_MOMENT_MS)
             } while (twinIsOn)
         }
