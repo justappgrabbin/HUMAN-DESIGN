@@ -150,7 +150,10 @@ fun TwinSwarmPanel(view: SwarmView?, modifier: Modifier = Modifier) {
         if (letters) {
             view.carried.forEach { (d, words) ->
                 Text(
-                    "${d.dimension} carries ${words.size} words: " + words.joinToString(", ") { it.title },
+                    words.partition { it in view.active }.let { (on, off) ->
+                        "${d.dimension}, ${on.size} of ${words.size} active: " + on.joinToString(", ") { it.title }.ifEmpty { "none" } +
+                            (if (off.isEmpty()) "" else "\nAsleep: " + off.joinToString(", ") { it.title })
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = colorOf(d),
                     modifier = Modifier.testTag("twin_swarm_carried_${d.dimension}"),

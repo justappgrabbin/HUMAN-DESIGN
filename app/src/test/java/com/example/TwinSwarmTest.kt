@@ -73,6 +73,11 @@ class TwinSwarmTest {
             // How many depends on who it is and what is near: a letter that meshes with nothing within reach is never picked up.
             assertTrue("${t.sourceInput.name} spelled ${words.size}", words.size in 3..400)
             assertTrue(words.all { isActiveIn(t, it) })
+            // Nothing asleep was made.
+            words.filter { it.title.level == TitleLevel.GATE || it.title.level == TitleLevel.LINE }.forEach { w ->
+                val f = t.frame(w.frame); val g = w.title.gates.single()
+                assertTrue(w.title.title, f.trait(g, 1).now.channel || (f.sky + f.company).any { it.gate == g })
+            }
             assertTrue(words.all { it.strength > 0 })
         }
     }
@@ -200,7 +205,7 @@ class TwinSwarmTest {
         val swarm = TwinSwarm(ctx, 7)
         swarm.surround(alice, around)
         val view = swarm.view()
-        assertEquals(104, view.moving)
+        assertEquals(104, view.carried.values.sumOf { it.size })
         assertEquals(4, view.carried.size)
         view.carried.forEach { (d, words) ->
             println("$d ${words.size}: ${words.map { it.title }}")
@@ -224,6 +229,7 @@ class TwinSwarmTest {
             assertEquals(104, at.size)
             at.forEach { (w, letters) ->
                 assertEquals(w.letters.length, letters.size)
+                if (w !in view.active) assertEquals("${w.title} is asleep and stays put", before.getValue(w), letters)
                 letters.zip(before.getValue(w)).forEach { (n, o) ->
                     assertTrue(kotlin.math.hypot(n.first, n.second) <= 1.0 + 1e-9)
                     val d = LetterDimension.of(w.frame)
@@ -236,6 +242,39 @@ class TwinSwarmTest {
         println("letters ${before.values.sumOf { it.size }}, ${(System.nanoTime() - started) / 400 / 1_000_000.0} ms a moment")
         assertTrue(up.getValue(BaseDimension.MOVEMENT) > across.getValue(BaseDimension.MOVEMENT))
         assertTrue(across.getValue(BaseDimension.BEING) > up.getValue(BaseDimension.BEING))
+    }
+
+    @Test
+    fun onlyTheActiveWordsTakePartAndTheSkyOrSomeoneElseCanWakeTheRest() {
+        fun activeIn(t: TwinTraits) = TwinSwarm(ctx, 7).apply { surround(t, around) }.view()
+        val alone = TwinTraitEngine.fromBirth(alice.sourceInput, ctx)
+        val own = activeIn(alone)
+        // With no sky and nobody there, only what the chart has whole for good.
+        own.carried.values.flatten().forEach { w -> assertEquals(alone.frame(w.frame).trait(w.gate, w.line).own.channel, w in own.active) }
+        val counts = listOf(alice, cy, di).map { t ->
+            val v = activeIn(t)
+            println("${t.sourceInput.name}: ${v.moving} of 104 active, ${v.carried.map { (d, w) -> "$d ${w.count { it in v.active }}" }}")
+            assertEquals(v.active.size, v.moving)
+            v.moving
+        }
+        assertTrue("$counts", counts.all { it in 1..103 })
+        // The sky only ever adds to them, and so does company.
+        assertTrue(activeIn(alice).active.containsAll(own.active))
+        assertTrue(activeIn(alice).moving > own.moving)
+        val with = TwinTraitEngine.underSky(alone, now, ctx, company = cy)
+        assertTrue(activeIn(with).active.containsAll(activeIn(alice).active))
+        assertTrue(activeIn(with).moving > activeIn(alice).moving)
+        // Another day wakes others.
+        val later = TwinTraitEngine.underSky(alone, now.plusSeconds(20L * 86_400), ctx)
+        assertNotEquals(activeIn(alice).active, activeIn(later).active)
+        // The same swarm follows the sky as it turns: what goes to sleep stops where it is.
+        val swarm = TwinSwarm(ctx, 7)
+        swarm.surround(alice, around); repeat(30) { swarm.move(now.toEpochMilli() + it * 2000L) }
+        swarm.surround(later, around)
+        val before = swarm.whereabouts()
+        swarm.move(now.toEpochMilli() + 99_000L)
+        val after = swarm.whereabouts()
+        before.keys.forEach { w -> assertEquals(w in swarm.view().active, before[w] != after[w]) }
     }
 
     @Test

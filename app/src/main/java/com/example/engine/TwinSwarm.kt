@@ -12,8 +12,9 @@ import org.json.JSONObject
 /**
  * The swarm around the twin. It is two swarms at once.
  *
- * The senses move. A chart has 26 placements and each one is a word, so the four charts carry 26 words each. Every letter
- * of every word travels in the direction of its chart's dimension, one after another as they are spelled, each leaning on
+ * The senses move. A chart has 26 placements and each one is a word, so the four charts carry 26 words each. Only the
+ * ones that are active now take part; the rest are carried asleep until something wakes them. Every letter of an active
+ * word travels in the direction of its chart's dimension, one after another as they are spelled, each leaning on
  * its own, as particle swarms do, toward the best place it has found and the best its dimension has found.
  * What draws it is how it meshes with what is there over the square of the distance (the pull in SYNTH WORLD). They go as
  * far as an arm's length out from the body and no further, so only what is within reach can be picked up.
@@ -107,7 +108,7 @@ data class LetterCount(val letter: Char, val count: Int)
 /** What can be seen of the swarm at one moment. The letters themselves are only counted. */
 data class SwarmView(
     val step: Long,
-    /** How many words are traveling: 26 for each chart. */
+    /** How many of the words are active, and so traveling. */
     val moving: Int,
     val senses: List<SenseReading>,
     val growing: List<GrowingWord>,
@@ -124,6 +125,8 @@ data class SwarmView(
     val walked: List<WalkedWord> = emptyList(),
     /** The 26 words each chart carries. */
     val carried: Map<BaseDimension, List<CarriedWord>> = emptyMap(),
+    /** The ones of them that are active now. */
+    val active: Set<CarriedWord> = emptySet(),
 ) {
     /** The senses in plain words, for whatever voice the twin speaks through. It is what is sensed, not what to say. */
     val perception: String
@@ -212,6 +215,8 @@ class TwinSwarm(private val context: Context? = null, private val seed: Int = 0)
     private val words = EmergentChannels()
     private var particles: List<Particle> = emptyList()
     private var carried: List<CarriedWord> = emptyList()
+    private var active: Set<CarriedWord> = emptySet()
+    private val awake: List<Particle> get() = particles.filter { it.word in active }
     private var bases: Map<ZodiacFrame, List<Int>> = emptyMap()
     private val strengths = HashMap<String, DoubleArray>()
     private var holding: Map<Char, List<Spot>> = emptyMap()
@@ -244,6 +249,9 @@ class TwinSwarm(private val context: Context? = null, private val seed: Int = 0)
             openings = titles.mapValues { (_, all) ->
                 all.flatMap { t -> t.letters.indices.flatMap { i -> (i + 1..t.letters.length).map { t.letters.substring(i, it) } } }.toHashSet()
             }
+            active = carried.filter { isActive(traits.frame(it.frame), it.gate) }.toSet()
+            // Fallen asleep, it is no longer touching anything.
+            particles.forEach { if (it.word !in active) { it.at = null; it.energy = 0.0 } }
             follows = titles.mapValues { (_, all) ->
                 HashMap<String, LinkedHashSet<String>>().also { after ->
                     for (t in all.map { it.letters }) for (i in t.indices) for (j in i + 1 until t.length) {
@@ -339,10 +347,18 @@ class TwinSwarm(private val context: Context? = null, private val seed: Int = 0)
         }
     })
 
+    /**
+     * CLOSEST: a gate is active while it is part of a whole channel, whether the chart has it whole for good or the sky or
+     * whoever it is with completes it, and while a planet of the sky or of that person stands on it. What is not active
+     * neither travels nor can be made.
+     */
+    private fun isActive(held: TwinFrameTraits, gate: Int): Boolean =
+        held.trait(gate, 1).now.channel || (held.sky + held.company).any { it.gate == gate }
+
     private fun titlesOf(traits: TwinTraits, f: ZodiacFrame): List<ActiveTitle> {
         val held = traits.frame(f)
         val constants = HdAssetLoader.constants(context)
-        val gates = held.traits.filter { it.now.gate }.map { it.gate }.distinct()
+        val gates = held.traits.filter { it.now.gate }.map { it.gate }.distinct().filter { isActive(held, it) }
         val sun = held.chart.personalityActivations.first { it.body == PlanetBody.SUN }
         return buildList {
             add(ActiveTitle(LetterDimension.of(f).dimension, TitleLevel.DIMENSION, listOf(sun.gate), sun.line))
@@ -353,7 +369,7 @@ class TwinSwarm(private val context: Context? = null, private val seed: Int = 0)
             constants.channels.filter { it.gateA in gates && it.gateB in gates }
                 .forEach { add(ActiveTitle(it.name, TitleLevel.CHANNEL, listOf(it.gateA, it.gateB), null)) }
             gates.forEach { add(ActiveTitle(constants.gatesMeta.getValue(it).name, TitleLevel.GATE, listOf(it), null)) }
-            held.traits.filter { it.now.line }.forEach { add(ActiveTitle(it.title.substringBefore(" - "), TitleLevel.LINE, listOf(it.gate), it.line)) }
+            held.traits.filter { it.now.line && it.gate in gates }.forEach { add(ActiveTitle(it.title.substringBefore(" - "), TitleLevel.LINE, listOf(it.gate), it.line)) }
         }.filter { it.letters.length >= 2 }.distinctBy { it.letters }
     }
 
@@ -431,8 +447,9 @@ class TwinSwarm(private val context: Context? = null, private val seed: Int = 0)
 
     private fun sense(chance: Random) {
         capital = null
-        val fits = particles.associateWith { p -> place(p).let { (x, y) -> holding.getValue(p.letter).maxOfOrNull { fit(p, it, x, y) } ?: 0.0 } }
-        for ((dimension, group) in particles.groupBy { it.dimension }) {
+        val moving = awake
+        val fits = moving.associateWith { p -> place(p).let { (x, y) -> holding.getValue(p.letter).maxOfOrNull { fit(p, it, x, y) } ?: 0.0 } }
+        for ((dimension, group) in moving.groupBy { it.dimension }) {
             group.forEach { p -> if (fits.getValue(p) >= p.bestFit) { p.bestFit = fits.getValue(p); p.bestSide = p.side } }
             val lead = group.maxBy { it.bestFit }
             for (p in group) {
@@ -486,7 +503,7 @@ class TwinSwarm(private val context: Context? = null, private val seed: Int = 0)
         val held = pieces
         val lead = leading ?: return null
         // The titles that can be made now, each in the chart it is active in.
-        val awake = frames().flatMap { f -> titles.getValue(f).filter { (resting[f to it.letters] ?: 0L) <= step }.map { f to it } }
+        val ready = frames().flatMap { f -> titles.getValue(f).filter { (resting[f to it.letters] ?: 0L) <= step }.map { f to it } }
         val alike = held.groupBy { it.text }
         // Every two that could be one, and how good the one would be: how much of a title it is, and how well it meshes.
         // What two texts would make is worked out once; every piece is still weighed on its own.
@@ -496,7 +513,7 @@ class TwinSwarm(private val context: Context? = null, private val seed: Int = 0)
             val text = left + right
             // One of each is enough to go on with. More of the same would only use up the letters.
             if (text in alike) continue
-            val whole = awake.filter { (_, t) -> text in t.letters }.minOfOrNull { (_, t) -> t.letters.length } ?: continue
+            val whole = ready.filter { (_, t) -> text in t.letters }.minOfOrNull { (_, t) -> t.letters.length } ?: continue
             for (a in lefts) for (b in rights) {
                 if (a === b) continue
                 val worth = text.length.toDouble() / whole * (a.strength + b.strength) / 2 * (0.75 + 0.25 * chance.nextDouble())
@@ -518,7 +535,7 @@ class TwinSwarm(private val context: Context? = null, private val seed: Int = 0)
         val one = Piece(first.text + second.text, (first.strength * first.text.length + second.strength * second.text.length) / n, listOf(first, second))
         val at = listOf(first.text, second.text, place, lead.dimension.name)
         connected[at] = connected[at]?.let { it.copy(times = it.times + 1) } ?: Connected(first.text, second.text, place, lead.dimension, 1, connected.size + 1)
-        val (frame, title) = awake.firstOrNull { (_, t) -> t.letters == one.text } ?: run { held += one; return null }
+        val (frame, title) = ready.firstOrNull { (_, t) -> t.letters == one.text } ?: run { held += one; return null }
         return finish(frame, title, one, nowMs, lead)
     }
 
@@ -582,7 +599,7 @@ class TwinSwarm(private val context: Context? = null, private val seed: Int = 0)
         val traits = bodyOf
         val pull = HashMap<Spot, Double>()
         val senses = mutableListOf<SenseReading>()
-        if (traits != null) for ((d, group) in particles.groupBy { it.dimension }) {
+        if (traits != null) for ((d, group) in awake.groupBy { it.dimension }) {
             val here = spots.associateWith { s -> group.sumOf { p -> place(p).let { (x, y) -> fit(p, s, x, y) } } }
             here.forEach { (s, v) -> pull.merge(s, v, Double::plus) }
             val most = here.maxByOrNull { it.value } ?: continue
@@ -596,7 +613,7 @@ class TwinSwarm(private val context: Context? = null, private val seed: Int = 0)
         made.firstOrNull()?.let { senses += SenseReading(BaseDimension.SPACE, LetterDimension.senseOf(BaseDimension.SPACE), "${it.sound}, ${it.title.spoken}", null, it.strength) }
         return SwarmView(
             step = step,
-            moving = carried.size,
+            moving = active.size,
             senses = senses.sortedBy { it.dimension },
             growing = pieces.filter { it.text.length > 1 }.sortedByDescending { it.text.length }.mapNotNull { piece ->
                 val (f, toward) = frames().flatMap { f -> titles.getValue(f).map { f to it } }.filter { (_, t) -> piece.text in t.letters }
@@ -616,6 +633,7 @@ class TwinSwarm(private val context: Context? = null, private val seed: Int = 0)
             leading = leading,
             walked = walked.take(KEPT),
             carried = carried.groupBy { LetterDimension.of(it.frame) },
+            active = active,
         )
     }
 
