@@ -80,6 +80,12 @@ fun TwinSwarmPanel(view: SwarmView?, modifier: Modifier = Modifier) {
                         color = colorOf(LetterDimension.of(word.frame)),
                     )
                     Text(word.title.spoken, style = MaterialTheme.typography.titleMedium, color = colorOf(LetterDimension.of(word.frame)))
+                    Text(
+                        word.title.letters.toList().zip(word.gates).joinToString("  ") { (c, g) -> "${c.uppercase()} $g" },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = quiet,
+                        modifier = Modifier.testTag("twin_swarm_gates"),
+                    )
                     Text(landed(word), style = MaterialTheme.typography.bodySmall, color = quiet)
                 }
             }

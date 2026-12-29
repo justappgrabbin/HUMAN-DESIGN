@@ -79,6 +79,7 @@ class TwinSwarmTest {
                 assertTrue(w.title.title, f.trait(g, 1).now.channel || (f.sky + f.company).any { it.gate == g })
             }
             assertTrue(words.all { it.strength > 0 })
+            words.forEach { assertEquals(com.example.engine.Scanner.read(it.title.letters, it.frame), it.gates) }
         }
     }
 
@@ -312,7 +313,7 @@ class TwinSwarmTest {
             }
             swarm.view().leading?.let {
                 assertEquals(it.cameFrom.first().lowercaseChar(), it.letter)
-                assertEquals(LetterDimension.of(it.letter), it.dimension)
+                assertEquals(LetterDimension.ofCapital(it.letter), it.dimension)
                 led += it.dimension
             }
             // Somewhere new, the first capital there leads.

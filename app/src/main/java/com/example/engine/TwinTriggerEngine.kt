@@ -232,19 +232,13 @@ object TwinTriggerEngine {
     }
 
     /** What a whole word is to the whole, as one nucleotide. */
-    fun nucleotideOf(word: String): String = nucleotideOfLines(word.map(Bantu::whole))
-
-    /** The gate a name makes, from the letters it is spelled with. CLOSEST: folded the way a word is, but kept as six lines. */
-    internal fun gateNamed(name: String): Int {
-        val v = name.lowercase().filter { it in 'a'..'z' }.foldIndexed(0) { i, acc, c -> acc xor turn(asInt(Bantu.whole(c)), i) }
-        return gateOf.getValue((0 until 6).joinToString("") { if (v shr it and 1 == 1) "1" else "0" })
-    }
+    fun nucleotideOf(word: String): String = nucleotideOfLines(Scanner.whole(word))
 
     private fun spell(word: String, traits: TwinTraits): Nucleotide {
         val charts = ZodiacFrame.entries.associateWith { traits.frame(it).chart }
         return Nucleotide(
             lines = nucleotideOf(word),
-            reads = ZodiacFrame.entries.associateWith { f -> nucleotideOfLines(word.map { Bantu.readIn(f, it) }) },
+            reads = ZodiacFrame.entries.associateWith { f -> nucleotideOfLines(Scanner.lines(word, f)) },
             sits = ZodiacFrame.entries.associateWith { f ->
                 nucleotideOfLines(word.map { bitsOf.getValue(placement(charts.getValue(f), it).gate) })
             },
@@ -323,7 +317,8 @@ object TwinTriggerEngine {
         var s = rest(state, nowMs).copy(counts = emptyMap(), day = dayOf(traits, nowMs, context))
         val here = HashMap<TraitKey, Int>() // how many letters have landed on each spot by this one thing
         for (word in wordsOf(text)) {
-            word.forEach { s = shake(s, traits, it, here) }
+            val read = ZodiacFrame.entries.associateWith { Scanner.lines(word, it) }
+            word.forEachIndexed { i, c -> s = shake(s, traits, c, read.mapValues { it.value[i] }, here) }
             if (word.length < 2) continue // one letter is not a word; it only shook
             s = s.copy(waiting = s.waiting + spell(word, traits))
             if (s.waiting.size == 3) {
@@ -362,12 +357,12 @@ object TwinTriggerEngine {
     }
 
     /** A letter on its own touches the spot where it sits, and only that. Where it does not mesh with the spot, nothing. */
-    private fun shake(state: TwinTriggerState, traits: TwinTraits, letter: Char, here: MutableMap<TraitKey, Int>): TwinTriggerState {
+    private fun shake(state: TwinTriggerState, traits: TwinTraits, letter: Char, read: Map<ZodiacFrame, String>, here: MutableMap<TraitKey, Int>): TwinTriggerState {
         var s = state
         for (frame in ZodiacFrame.entries) {
             val held = traits.frame(frame)
             val spot = placement(held.chart, letter)
-            val mesh = Mesh.of(Bantu.readIn(frame, letter), bitsOf.getValue(spot.gate))
+            val mesh = Mesh.of(read.getValue(frame), bitsOf.getValue(spot.gate))
             if (!mesh.meshes) continue
             val key = TraitKey(frame, spot.gate, spot.line)
             val trait = held.trait(spot.gate, spot.line)

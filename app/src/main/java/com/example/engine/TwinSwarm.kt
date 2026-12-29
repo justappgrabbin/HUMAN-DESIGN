@@ -19,6 +19,9 @@ import org.json.JSONObject
  * What draws it is how it meshes with what is there over the square of the distance (the pull in SYNTH WORLD). They go as
  * far as an arm's length out from the body and no further, so only what is within reach can be picked up.
  *
+ * What a letter is comes from the scanner, never from here: a word is a path of gates, and so is the name of anything it
+ * meets.
+ *
  * The first capital collected leads. A thing's capital is the first letter of its name. Until one is collected letters
  * gather but nothing joins; once one is, everything shifts to that letter's dimension: how every letter is read, where
  * it sits, and which titles it can become.
@@ -86,6 +89,8 @@ data class SwarmWord(
     /** The word before it, when going from that one to this one has become a channel. */
     val channelFrom: String?,
     val atMs: Long,
+    /** The gates the scanner writes it with in its plane, letter by letter. */
+    val gates: List<Int> = emptyList(),
 )
 
 /**
@@ -139,7 +144,7 @@ object LetterDimension {
     /**
      * Which dimension a letter comes from, by how the mouth makes it (Pure Synthia's letter rule): stops are Movement,
      * the breathy ones Evolution, the nasals Space, and the rest Design. The vowels are the person's own: I is
-     * Movement, A is Evolution, E is Being, U is Space. CLOSEST: O is Design, which is where vowels are in general.
+     * Movement, A is Evolution, E is Being, O is Design, U is Space. So is B: it is Being.
      */
     fun of(letter: Char): BaseDimension = when (letter.lowercaseChar()) {
         'i' -> BaseDimension.MOVEMENT
@@ -147,11 +152,15 @@ object LetterDimension {
         'e' -> BaseDimension.BEING
         'o' -> BaseDimension.DESIGN
         'u' -> BaseDimension.SPACE
-        'b', 'c', 'd', 'g', 'k', 'p', 'q', 't', 'x' -> BaseDimension.MOVEMENT
+        'b' -> BaseDimension.BEING
+        'c', 'd', 'g', 'k', 'p', 'q', 't', 'x' -> BaseDimension.MOVEMENT
         'f', 'h', 's', 'v', 'z' -> BaseDimension.EVOLUTION
         'm', 'n' -> BaseDimension.SPACE
         else -> BaseDimension.DESIGN
     }
+
+    /** Which dimension a capital leads into: the five BANTU capitals say so themselves, and any other by its letter. */
+    fun ofCapital(letter: Char): BaseDimension = Scanner.leads(letter) ?: of(letter)
 
     fun of(frame: ZodiacFrame): BaseDimension = when (frame) {
         ZodiacFrame.DRACONIC_MEAN -> BaseDimension.MOVEMENT
@@ -194,7 +203,7 @@ object TrigramSound {
 
 class TwinSwarm(private val context: Context? = null, private val seed: Int = 0) {
     /** One letter of one word. [lines] is how it is read now, which changes with what leads. Its own [dimension] never does. */
-    private class Particle(val word: CarriedWord, val letter: Char, var lines: String, val automaton: Automaton, var along: Double, var side: Double) {
+    private class Particle(val word: CarriedWord, val index: Int, val letter: Char, var lines: String, val automaton: Automaton, var along: Double, var side: Double) {
         val dimension = LetterDimension.of(word.frame)
         var drift = 0.0
         var bestSide = side
@@ -209,7 +218,10 @@ class TwinSwarm(private val context: Context? = null, private val seed: Int = 0)
         fun shown() = LitWord(title, frame, lit.toList(), steady)
     }
 
-    private class Spot(val named: Named, val letters: Set<Char>, val x: Double, val y: Double, val gates: Map<ZodiacFrame, Int>)
+    /** One letter of a name, at its gate; or a planet or a person, whose whole name is at theirs. */
+    private class Spot(val named: Named, val index: Int, val letters: Set<Char>, val capital: Char?, val x: Double, val y: Double, val gates: Map<ZodiacFrame, Int>) {
+        val id = "${named.name}/$index"
+    }
 
     private val mesh = AutomataMesh()
     private val words = EmergentChannels()
@@ -275,7 +287,7 @@ class TwinSwarm(private val context: Context? = null, private val seed: Int = 0)
         }
         shift()
         // Something it was already touching, and still is, is not met again.
-        val still = spots.map { it.named.name }.toSet()
+        val still = spots.map { it.id }.toSet()
         particles.forEach { it.bestFit = 0.0; if (it.at !in still) it.at = null }
     }
 
@@ -287,11 +299,9 @@ class TwinSwarm(private val context: Context? = null, private val seed: Int = 0)
 
     /** Everything turns toward what leads: how each letter is read, where it sits, and what can still be made of the pieces. */
     private fun shift() {
-        particles.forEach { p ->
-            // Until something leads each letter is read in its own dimension. CLOSEST: where Space leads it is the whole letter.
-            val frame = if (leading?.dimension == BaseDimension.SPACE) null else readIn(p.word)
-            p.lines = frame?.let { Bantu.readIn(it, p.letter) } ?: Bantu.whole(p.letter)
-        }
+        // Until something leads each word is read in its own dimension.
+        val read = carried.associateWith { Scanner.lines(it.letters, readIn(it)) }
+        particles.forEach { it.lines = read.getValue(it.word)[it.index] }
         // A piece that cannot become anything in what leads now lets go of its letters, and they stay.
         while (true) {
             val lost = pieces.filter { it.from.isNotEmpty() && frames().none { f -> it.text in openings.getValue(f) } }
@@ -320,10 +330,11 @@ class TwinSwarm(private val context: Context? = null, private val seed: Int = 0)
         }
         particles = carried.flatMap { w ->
             val at = sits.getValue(w.frame)[w.placement]
+            val read = Scanner.lines(w.letters, w.frame)
             w.letters.mapIndexed { i, c ->
                 val id = "${w.frame.id}/$c"
                 Particle(
-                    word = w, letter = c, lines = Bantu.readIn(w.frame, c),
+                    word = w, index = i, letter = c, lines = read[i],
                     automaton = mesh[id] ?: mesh.register(letterAutomaton(id, LetterDimension.of(w.frame))),
                     // It starts from where it sits in the chart: how far round the wheel, and which line. The letters of a
                     // word follow each other, first letter ahead.
@@ -374,29 +385,33 @@ class TwinSwarm(private val context: Context? = null, private val seed: Int = 0)
     }
 
     /**
-     * Everything with a name stands on the wheel round the twin: a planet at its gate, the person it is with at the
-     * gate of their Sun, and anything else at the gate its own letters make. CLOSEST: what is here is inside the arm's length, and what is not is as far again beyond it,
-     * where it pulls but cannot be picked up.
+     * Everything with a name stands on the wheel round the twin: a planet at its gate, the person it is with at the gate
+     * of their Sun, and anything else letter by letter, each at the gate the scanner writes it with. CLOSEST: what is here
+     * is inside the arm's length, and what is not is as far again beyond it, where it pulls but cannot be picked up.
      */
     private fun spotsOf(traits: TwinTraits, near: List<Named>): List<Spot> {
         val wheel = HdAssetLoader.constants(context).raveMandalaOrder
-        fun spot(n: Named, gates: Map<ZodiacFrame, Int>): Spot {
+        fun spot(n: Named, index: Int, letters: String, capital: Char?, gates: Map<ZodiacFrame, Int>): Spot {
             val turn = 2 * Math.PI * wheel.indexOf(gates.getValue(ZodiacFrame.TROPICAL)) / wheel.size
             val far = if (n.here) 0.45 else 2.0
-            return Spot(n, ActiveTitle.lettersOf(n.name).toSet(), far * cos(turn), far * sin(turn), gates)
+            return Spot(n, index, letters.toSet(), capital, far * cos(turn), far * sin(turn), gates)
         }
+        fun whole(n: Named, gates: Map<ZodiacFrame, Int>) = ActiveTitle.lettersOf(n.name).let { spot(n, 0, it, it.first(), gates) }
         val own = ZodiacFrame.entries.associateWith { f -> traits.frame(f).traits.filter { it.own.gate }.map { it.gate }.toSet() }
         val sky = traits.frame(ZodiacFrame.TROPICAL).sky.map { it.body }.map { body ->
             val gates = ZodiacFrame.entries.associateWith { f -> traits.frame(f).sky.first { it.body == body }.gate }
             // A planet touches the twin when it stands on a gate the twin has.
-            spot(Named(body.displayName, NamedKind.PLANET, gates.any { (f, g) -> g in own.getValue(f) }), gates)
+            whole(Named(body.displayName, NamedKind.PLANET, gates.any { (f, g) -> g in own.getValue(f) }), gates)
         }
-        return sky + near.filter { ActiveTitle.lettersOf(it.name).isNotEmpty() }.map { n ->
+        return sky + near.filter { ActiveTitle.lettersOf(it.name).isNotEmpty() }.flatMap { n ->
             val theirs = traits.frames.mapValues { it.value.company }.takeIf { n.kind == NamedKind.PERSON && n.here && n.name == traits.companyName }
-            val gates = if (theirs != null && theirs.values.all { it.isNotEmpty() }) {
-                theirs.mapValues { (_, a) -> a.first { it.body == PlanetBody.SUN }.gate }
-            } else TwinTriggerEngine.gateNamed(n.name).let { g -> ZodiacFrame.entries.associateWith { g } }
-            spot(n, gates)
+            if (theirs != null && theirs.values.all { it.isNotEmpty() }) {
+                listOf(whole(n, theirs.mapValues { (_, a) -> a.first { it.body == PlanetBody.SUN }.gate }))
+            } else {
+                val letters = ActiveTitle.lettersOf(n.name)
+                val read = ZodiacFrame.entries.associateWith { Scanner.read(letters, it) }
+                letters.mapIndexed { i, c -> spot(n, i, "$c", c.takeIf { i == 0 }, read.mapValues { it.value[i] }) }
+            }
         }
     }
 
@@ -476,15 +491,15 @@ class TwinSwarm(private val context: Context? = null, private val seed: Int = 0)
         val near = holding.getValue(p.letter).filter { hypot(it.x - x, it.y - y) < REACH }.minByOrNull { hypot(it.x - x, it.y - y) }
         if (near == null) {
             p.at = null
-        } else if (near.named.name != p.at) {
-            p.at = near.named.name // once each time it comes near
+        } else if (near.id != p.at) {
+            p.at = near.id // once each time it comes near
             val strength = meshWith(p, near)
             if (strength > 0.0) {
                 p.automaton.step(p.letter.toString())
                 p.energy = 1.0
-                if (leading == null && ActiveTitle.lettersOf(near.named.name).first() == p.letter) {
+                if (leading == null && near.capital == p.letter) {
                     val far = hypot(near.x - x, near.y - y)
-                    if (capital.let { it == null || far < it.second }) capital = Leading(LetterDimension.of(p.letter), p.letter, near.named.name) to far
+                    if (capital.let { it == null || far < it.second }) capital = Leading(LetterDimension.ofCapital(p.letter), p.letter, near.named.name) to far
                 }
                 val one = p.letter.toString()
                 if (pieces.count { it.text == one } < FULL && frames().any { one in openings.getValue(it) }) {
@@ -580,7 +595,7 @@ class TwinSwarm(private val context: Context? = null, private val seed: Int = 0)
         val word = SwarmWord(
             title = title, frame = frame, leading = lead.dimension, strength = one.strength,
             sound = if (title.level == TitleLevel.DIMENSION) noise.uppercase(Locale.US) else if (title.level == TitleLevel.GATE) noise.replaceFirstChar { it.uppercase(Locale.US) } else noise,
-            channelFrom = crossed?.takeIf { it.promoted }?.a, atMs = nowMs,
+            channelFrom = crossed?.takeIf { it.promoted }?.a, atMs = nowMs, gates = Scanner.read(title.letters, frame),
         )
         made.addFirst(word)
         walked.addFirst(WalkedWord(title.spoken, frame, place, lead.dimension, lettersIn(one).map { it.cameFrom }, nowMs))
